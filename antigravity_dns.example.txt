@@ -1,0 +1,2 @@
+# Свои DNS: полный DoH URL, один на строку.
+# https://your-dns.example/dns-query/your-key

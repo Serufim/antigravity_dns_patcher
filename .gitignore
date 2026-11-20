@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.log
+*.app/
+build/
+dist/
+antigravity_dns.txt
+*.before-2.26
+.DS_Store
+.env
+*.pem
+*.key
