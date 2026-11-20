@@ -19,6 +19,8 @@ final class Model: ObservableObject {
     @Published var stopping = false
     @Published var error = ""
     @Published var editing = false
+    @Published var diagnosing = false
+    @Published var report = ""
     private var polling = false
     private var timer: Timer?
     private var logfile: URL
@@ -66,6 +68,26 @@ final class Model: ObservableObject {
             } catch {
                 DispatchQueue.main.async { done(.failure(error)) }
             }
+        }
+    }
+    func diagnose() {
+        diagnosing = true
+        call(["diagnose"]) { result in
+            self.diagnosing = false
+            switch result {
+            case .success(let value): self.report = (value as? [String: Any])?["report"] as? String ?? "Нет данных"
+            case .failure(let e): self.error = e.localizedDescription
+            }
+        }
+    }
+    func openAntigravity() {
+        let url = URL(fileURLWithPath: "/Applications/Antigravity.app")
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            error = "Antigravity не найден в папке «Программы»."
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            if let error = error { DispatchQueue.main.async { self.error = error.localizedDescription } }
         }
     }
     func refresh() {
@@ -168,6 +190,11 @@ struct AGApp: App {
                     Button("Включить") { model.start() }.disabled(model.active || model.stopping).keyboardShortcut(.return)
                     Button("Выключить / восстановить DNS") { model.stop() }.disabled(model.stopping || (model.active && model.log.isEmpty))
                 }
+                HStack {
+                    Button("Открыть Antigravity") { model.openAntigravity() }
+                    Button("Диагностика Antigravity") { model.diagnose() }.disabled(model.diagnosing)
+                    Text("После применения DNS проверь новый запрос модели.").font(.caption).foregroundStyle(.secondary)
+                }
                 Picker("Источник для включения", selection: $model.selected) {
                     Text("Автоматически — все DNS").tag("")
                     ForEach(model.sources) { source in Text(source.url).tag(source.id) }
@@ -199,6 +226,13 @@ struct AGApp: App {
             }
             .padding(20).frame(minWidth: 850, minHeight: 650)
             .onAppear { delegate.model = model; NSApp.activate(ignoringOtherApps: true) }
+            .sheet(isPresented: Binding(get: { !model.report.isEmpty }, set: { if !$0 { model.report = "" } })) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Диагностика Antigravity").font(.title2.bold())
+                    ScrollView { Text(model.report).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                    Button("Закрыть") { model.report = "" }
+                }.padding(24).frame(width: 680, height: 500)
+            }
             .alert("Antigravity DNS", isPresented: Binding(get: { !model.error.isEmpty }, set: { if !$0 { model.error = "" } })) {
                 Button("OK") { model.error = "" }
             } message: { Text(model.error) }

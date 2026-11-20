@@ -25,17 +25,17 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>AntigravityDNS</string>
 <key>CFBundleIdentifier</key><string>local.antigravity.dns</string>
 <key>CFBundleName</key><string>AG unlock</string>
-<key>CFBundleVersion</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>1.1.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
 /usr/libexec/PlistBuddy -c 'Set :CFBundleName AG unlock' "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 1.0.0' "$APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 1.0.0' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 1.1.0' "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 1.1.0' "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIconFile string AG.icns' "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 mkdir -p "$ROOT/build/dmg"
 ditto "$APP" "$ROOT/build/dmg/AG unlock.app"
 ln -sfn /Applications "$ROOT/build/dmg/Applications"
-hdiutil create -volname 'AG unlock' -srcfolder "$ROOT/build/dmg" -ov -format UDZO "$ROOT/dist/AG-unlock-1.0.0-macos-arm64.dmg"
+hdiutil create -volname 'AG unlock' -srcfolder "$ROOT/build/dmg" -ov -format UDZO "$ROOT/dist/AG-unlock-1.1.0-macos-arm64.dmg"

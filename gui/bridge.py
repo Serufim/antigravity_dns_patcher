@@ -13,6 +13,10 @@ FROZEN = getattr(sys, 'frozen', False)
 ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import ag_dns as ag
+try:
+    from diagnostics import inspect as inspect_installation
+except ModuleNotFoundError:
+    from gui.diagnostics import inspect as inspect_installation
 
 CONFIG = ((Path.home() / 'Library/Application Support/AG unlock/antigravity_dns.txt')
           if FROZEN else ROOT / 'antigravity_dns.txt')
@@ -59,6 +63,8 @@ def elevated(command):
 
 def main(args):
     action = args[0]
+    if action == 'diagnose':
+        return {'report': inspect_installation()}
     if action == 'list':
         return sources()
     if action in ('add', 'remove'):
