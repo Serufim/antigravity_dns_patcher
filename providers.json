@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "updated_at": "2026-11-23",
+  "providers": [
+    {
+      "url": "https://dns.zapret.moe/dns-query",
+      "name": "Zapret DNS",
+      "bootstrap": ["188.114.96.12", "188.114.97.12", "104.21.15.208", "172.67.164.60"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://dns.dagami.ru/dns-query",
+      "name": "Dagami",
+      "bootstrap": ["48.102.213.179"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://dns.geohide.ru/dns-query",
+      "name": "GeoHide RU",
+      "bootstrap": ["37.230.192.51", "45.155.204.190"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://dns.malw.link/dns-query",
+      "name": "ImMALWARE",
+      "bootstrap": ["164.5.224.81", "179.254.166.171"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://eu.geohide.ru/dns-query",
+      "name": "GeoHide EU",
+      "bootstrap": [
+        "143.20.64.192",
+        "5.175.161.3",
+        "37.221.93.128",
+        "5.175.161.40",
+        "37.221.93.141",
+        "31.25.239.132",
+        "45.13.237.213"
+      ],
+      "source": "builtin"
+    },
+    {
+      "url": "https://us.geohide.ru/dns-query",
+      "name": "GeoHide US",
+      "bootstrap": ["192.255.159.241", "192.255.159.240", "192.3.233.253", "107.175.76.134"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://dns.bezmezhau.com/dns-query",
+      "name": "Bezmezhau",
+      "bootstrap": ["143.20.64.55"],
+      "source": "RussiaFancyLists"
+    },
+    {
+      "url": "https://test-dns.dagami.ru/dns-query",
+      "name": "Dagami (запасной)",
+      "bootstrap": ["179.254.186.80", "45.86.72.85"],
+      "source": "builtin"
+    },
+    {
+      "url": "https://dns.dns-ai.ru/dns-query",
+      "name": "DNS-AI",
+      "bootstrap": ["194.87.196.13", "45.151.102.219"],
+      "source": "builtin"
+    }
+  ]
+}

@@ -489,5 +489,186 @@ class ProviderFileTests(unittest.TestCase):
             hosts.return_value.recover.assert_called_once()
 
 
+class CooperativeCancelAndHelperTests(unittest.TestCase):
+    def test_stop_event_cancels_running_subprocess_quickly(self):
+        import threading
+        import time
+        ag.reset_stop()
+        timer = threading.Timer(0.1, ag.request_stop)
+        timer.start()
+        started = time.monotonic()
+        try:
+            with self.assertRaises(ag.Cancelled):
+                ag.run([sys.executable, '-c', 'import time; time.sleep(10)'], timeout=10)
+        finally:
+            timer.cancel()
+            ag.reset_stop()
+        self.assertLess(time.monotonic() - started, 1.5)
+
+    def test_watch_stop_file_cancels_and_removes_pins(self):
+        import threading
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            hosts_path = Path(tmp) / 'hosts'
+            original = b'127.0.0.1 localhost\n'
+            hosts_path.write_bytes(original)
+            stop_file = Path(tmp) / 'stop.flag'
+            hosts = ag.Hosts(hosts_path, use_helper=False)
+
+            def slow_discover(self_planner, current=None):
+                hosts.write(PINS, hosts.token())
+                time.sleep(0.2)
+                ag.sleep_cancelable(10)
+                return PINS
+
+            def trigger_stop():
+                time.sleep(0.25)
+                stop_file.write_text('stop\n')
+
+            t = threading.Thread(target=trigger_stop)
+            t.start()
+            started = time.monotonic()
+            with patch('ag_dns.Network.capture') as capture, \
+                 patch.object(ag.Planner, 'discover', slow_discover), \
+                 patch.object(ag.Planner, 'healthy', return_value=True):
+                capture.return_value.mode = 'direct'
+                capture.return_value.physical = 'en0'
+                capture.return_value.unchanged.return_value = True
+                with self.assertRaises(ag.Cancelled):
+                    ag.watch(hosts, (D, G), 'auto', None, 15, cycles=1, stop_file=stop_file)
+            t.join()
+            self.assertLess(time.monotonic() - started, 2.0)
+            self.assertEqual(hosts_path.read_bytes(), original)
+
+    def test_locked_timeout_waits_and_raises_on_expiry(self):
+        import threading
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = Path(tmp) / 'test.lock'
+            with ag.locked(lock_path):
+                with self.assertRaises(ag.Failure):
+                    with ag.locked(lock_path, timeout=0.15):
+                        pass
+
+    def test_curl_adds_doh_headers_for_custom_paths_without_dns_query(self):
+        seen = {}
+        def fake_run(args, timeout=10, cancelable=True):
+            seen['args'] = args
+            Path(args[args.index('--output') + 1]).write_bytes(b'ok')
+            return '200\t1.2.3.4\t0.1\tapplication/dns-message'
+        with patch('ag_dns.run', side_effect=fake_run):
+            ag.curl('https://api.example.ru/invite?dns=AAAB', 'en0', ('api.example.ru', '1.2.3.4'))
+        self.assertIn('--http2', seen['args'])
+        self.assertIn('accept: application/dns-message', seen['args'])
+
+    @patch('ag_dns.resolve_wire')
+    def test_resolve_prioritizes_bootstrap_overlap_first(self, wire):
+        wire.side_effect = [['159.194.200.33', '37.230.192.51'], [], ['9.9.9.9']]
+        provider = ('dns.geohide.ru', ('37.230.192.51', '45.155.204.190'))
+        self.assertEqual(ag.resolve(D, provider, Mock()), ['9.9.9.9'])
+        self.assertEqual(wire.call_args.args[1], ('dns.geohide.ru', ('37.230.192.51', '159.194.200.33')))
+
+    def test_helper_hosts_delegates_and_maps_exit_2_to_cancelled(self):
+        hosts = ag.Hosts(Path('/etc/hosts'), use_helper=True, helper_path=Path('/bin/true'))
+        with patch('ag_dns.subprocess.run') as mock_run:
+            mock_run.return_value = Mock(returncode=0, stdout='tok-1\n', stderr='')
+            self.assertEqual(hosts.begin(), 'tok-1')
+            self.assertEqual(mock_run.call_args.args[0][-1], 'begin')
+            mock_run.return_value = Mock(returncode=2, stdout='', stderr='cancelled')
+            with self.assertRaises(ag.Cancelled):
+                hosts.write(PINS, 'tok-1')
+
+
+class SyncAndProbeTests(unittest.TestCase):
+    def test_parse_feeds_and_sync_filters_google_only_without_touching_custom(self):
+        curated = json.dumps({
+            'version': 1,
+            'providers': [
+                {'url': 'https://dns.zapret.moe/dns-query', 'name': 'Zapret', 'bootstrap': ['188.114.96.12'], 'source': 'builtin'},
+                {'url': 'http://bad.example/dns-query', 'name': 'Bad', 'bootstrap': [], 'source': 'builtin'},
+            ],
+        }).encode()
+        fancy = json.dumps([
+            {'key': 'comss', 'name': 'Comss', 'doh_endpoints': {'comss': 'https://dns.comss.one/dns-query'}},
+            {'key': 'bezmezhau', 'name': 'Bezmezhau', 'doh_endpoints': {'b': 'https://dns.bezmezhau.com/dns-query'}},
+            {'key': 'dead', 'name': 'Dead', 'doh_endpoints': {'d': 'https://dead.example/dns-query'}},
+        ]).encode()
+        self.assertEqual(len(ag.parse_curated_feed(curated)), 1)
+        self.assertEqual(len(ag.parse_fancy_feed(fancy)), 3)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            custom_file = root / 'antigravity_dns.txt'
+            custom_file.write_text('https://my.personal.dns/invite/secret\n')
+            synced_file = root / 'synced_dns.json'
+
+            def fake_curl(url, interface=None, resolve=None, post=False):
+                if url == 'curated://feed':
+                    return ag.Reply(200, '1.1.1.1', .1, 'application/json', curated)
+                if url == 'fancy://feed':
+                    return ag.Reply(200, '1.1.1.1', .1, 'application/json', fancy)
+                if 'gstatic.com' in url:
+                    return ag.Reply(200, '1.1.1.1', .1, 'application/json',
+                                    b'{"prefixes":[{"ipv4Prefix":"172.217.0.0/16"}]}')
+                raise ag.Failure('unexpected curl')
+
+            def fake_resolve(domain, provider, net):
+                src = provider[0]
+                if 'dns.comss.one' in src:
+                    return ['172.217.112.4']
+                if 'dns.bezmezhau.com' in src:
+                    return ['143.20.64.55']
+                return []
+
+            with patch('ag_dns.curl', side_effect=fake_curl), \
+                 patch('ag_dns._resolve_references', return_value={D: {'172.217.112.4'}}), \
+                 patch('ag_dns.resolve', side_effect=fake_resolve), \
+                 patch('ag_dns._fresh_addresses', return_value={'143.20.64.55'}):
+                report = ag.sync_providers(
+                    synced_file,
+                    network=Mock(physical='en0'),
+                    curated_url='curated://feed',
+                    fancy_url='fancy://feed',
+                )
+
+            self.assertEqual(report['curated_count'], 1)
+            self.assertEqual(report['fancy_added'], 1)
+            self.assertEqual(report['fancy_skipped_google'], 1)
+            self.assertEqual(report['fancy_unreachable'], 1)
+            self.assertEqual(custom_file.read_text(), 'https://my.personal.dns/invite/secret\n')
+            loaded = ag.load_providers(custom_file, synced_file)
+            urls = [ag.doh_endpoint(p[0])[1] for p in loaded]
+            self.assertEqual(urls[0], 'https://my.personal.dns/invite/secret')
+            self.assertIn('https://dns.bezmezhau.com/dns-query', urls)
+            self.assertNotIn('https://dns.comss.one/dns-query', urls)
+
+    def test_probe_provider_reports_status_reasons(self):
+        net = Mock(physical='en0')
+        ranges = [ag.ipaddress.ip_network('172.217.0.0/16')]
+        refs = {D: {'172.217.112.4'}, G: {'172.217.112.4'}}
+
+        with patch('ag_dns.resolve', return_value=[]):
+            res = ag.probe_provider(('https://dead.example/dns-query', ()), net, (D, G), refs, ranges)
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['status'], 'no_dns')
+
+        with patch('ag_dns.resolve', return_value=['172.217.112.4']):
+            res = ag.probe_provider(('https://google.example/dns-query', ()), net, (D, G), refs, ranges)
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['status'], 'google_only')
+
+        with patch('ag_dns.resolve', return_value=['185.4.64.180']), \
+             patch('ag_dns.probe', return_value=(False, float('inf'), '/usr/bin/curl: exit 60')):
+            res = ag.probe_provider(('https://tls.example/dns-query', ()), net, (D, G), refs, ranges)
+            self.assertFalse(res['ok'])
+            self.assertEqual(res['status'], 'tls_error')
+
+        with patch('ag_dns.resolve', return_value=['185.4.64.180']), \
+             patch('ag_dns.probe', return_value=(True, 0.123, 'ok')):
+            res = ag.probe_provider(('https://good.example/dns-query', ()), net, (D, G), refs, ranges)
+            self.assertTrue(res['ok'])
+            self.assertEqual(res['status'], 'ok')
+            self.assertEqual(res['latency_ms'], 123)
+
+
 if __name__ == '__main__':
     unittest.main()

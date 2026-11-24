@@ -5,6 +5,8 @@ __pycache__/
 build/
 dist/
 antigravity_dns.txt
+synced_dns.json
+.venv/
 *.before-2.26
 .DS_Store
 .env

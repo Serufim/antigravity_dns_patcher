@@ -26,7 +26,11 @@ if [ "$#" -eq 0 ]; then
 fi
 case "$1" in
   watch|recover|--dns-auto|--dns-revert|--recover)
+    HELPER='/Library/PrivilegedHelperTools/local.antigravity.dns.hosts'
     if [ "$(id -u)" -ne 0 ] && [ "${AG_NO_ELEVATE:-}" != 1 ]; then
+      if [ "${AG_HOSTS:-/etc/hosts}" = "/etc/hosts" ] && [ -x "$HELPER" ] && /usr/bin/sudo -n "$HELPER" --version >/dev/null 2>&1; then
+        exec "$PYTHON" "$ROOT/ag_dns.py" "$@"
+      fi
       echo 'Для hosts нужны права администратора. Пароль вводится локально.'
       exec sudo env "AG_PROFILE=${AG_PROFILE:-desktop}" "AG_PATH=${AG_PATH:-auto}" \
         "AG_INTERFACE=${AG_INTERFACE:-}" "AG_HOSTS=${AG_HOSTS:-/etc/hosts}" \
