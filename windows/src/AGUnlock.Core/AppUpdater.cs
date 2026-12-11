@@ -106,7 +106,7 @@ public static class AppUpdater
     public static UpdateInfo? SelectReleaseFromJson(
         string json,
         string currentVersion,
-        string requiredAssetName = "AG-unlock-windows-x64.zip")
+        string? requiredAssetName = null)
     {
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -138,8 +138,13 @@ public static class AppUpdater
                 continue;
             }
 
-            string? assetUrl = null;
+            string? setupName = null;
+            string? setupUrl = null;
+            string? zipName = null;
+            string? zipUrl = null;
+            string? exactUrl = null;
             string? checksumsUrl = null;
+
             foreach (var asset in assets.EnumerateArray())
             {
                 var name = asset.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String
@@ -153,17 +158,43 @@ public static class AppUpdater
                 {
                     continue;
                 }
-                if (string.Equals(name, requiredAssetName, StringComparison.OrdinalIgnoreCase))
+
+                if (requiredAssetName != null)
                 {
-                    assetUrl = dl;
+                    if (string.Equals(name, requiredAssetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        exactUrl = dl;
+                    }
                 }
-                else if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                else
+                {
+                    if (name.StartsWith("AG-unlock-setup-", StringComparison.OrdinalIgnoreCase) &&
+                        name.EndsWith("-x64.exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        setupName = name;
+                        setupUrl = dl;
+                    }
+                    else if (string.Equals(name, "AG-unlock-windows-x64.zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        zipName = name;
+                        zipUrl = dl;
+                    }
+                }
+
+                if (string.Equals(name, "SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
                 {
                     checksumsUrl = dl;
                 }
             }
 
-            if (assetUrl == null)
+            string? chosenName = requiredAssetName != null
+                ? (exactUrl != null ? requiredAssetName : null)
+                : (setupUrl != null ? setupName : zipName);
+            string? chosenUrl = requiredAssetName != null
+                ? exactUrl
+                : (setupUrl ?? zipUrl);
+
+            if (chosenName == null || chosenUrl == null)
             {
                 continue;
             }
@@ -176,8 +207,8 @@ public static class AppUpdater
                 $"{parsed.Major}.{parsed.Minor}.{parsed.Patch}",
                 tag,
                 htmlUrl,
-                requiredAssetName,
-                assetUrl,
+                chosenName,
+                chosenUrl,
                 checksumsUrl);
         }
 

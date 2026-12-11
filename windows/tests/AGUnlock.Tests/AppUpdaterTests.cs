@@ -93,4 +93,26 @@ public class AppUpdaterTests : IDisposable
         Assert.False(AppUpdater.VerifySha256(file, "AG-unlock-windows-x64.zip", $"{new string('0', 64)}  AG-unlock-windows-x64.zip\n"));
         Assert.False(AppUpdater.VerifySha256(file, "AG-unlock-windows-x64.zip", $"{hash}  other.zip\n"));
     }
+
+    [Fact]
+    public void SelectReleaseFromJson_PrefersSetupExeOverPortableZip()
+    {
+        var json = """
+        [
+          {
+            "tag_name": "v2.2.0",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              { "name": "AG-unlock-windows-x64.zip", "browser_download_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/download/v2.2.0/AG-unlock-windows-x64.zip" },
+              { "name": "AG-unlock-setup-2.2.0-x64.exe", "browser_download_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/download/v2.2.0/AG-unlock-setup-2.2.0-x64.exe" }
+            ]
+          }
+        ]
+        """;
+
+        var info = AppUpdater.SelectReleaseFromJson(json, "2.1.2");
+        Assert.NotNull(info);
+        Assert.Equal("AG-unlock-setup-2.2.0-x64.exe", info!.AssetName);
+    }
 }

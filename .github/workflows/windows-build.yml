@@ -56,22 +56,42 @@ jobs:
       - name: Run offline unit tests
         run: dotnet test windows/AGUnlock.sln -c Release --no-build --verbosity normal
 
-      - name: Publish single-file win-x64 binaries
+      - name: Publish slim framework-dependent win-x64 binaries
         run: |
-          dotnet publish windows/src/AGUnlock.App/AGUnlock.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:Version=${{ steps.ver.outputs.version }} -o dist-win
-          dotnet publish windows/src/AGUnlock.HostsHelper/AGUnlock.HostsHelper.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o dist-win
+          dotnet publish windows/src/AGUnlock.App/AGUnlock.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o dist-win
+          dotnet publish windows/src/AGUnlock.HostsHelper/AGUnlock.HostsHelper.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:Version=${{ steps.ver.outputs.version }} -o dist-win
           Copy-Item windows/README.md dist-win/README.md
 
-      - name: Package portable zip and SHA256SUMS
+      - name: Build Inno Setup installer, portable zip, and SHA256SUMS
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path release-win | Out-Null
-          $zipPath = Join-Path (Resolve-Path "release-win").Path "AG-unlock-windows-x64.zip"
+          $outDir = (Resolve-Path "release-win").Path
+          $distDir = (Resolve-Path "dist-win").Path
+
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = $candidate }
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.version }}" "/DSourceDir=$distDir" "/O$outDir" "windows/installer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $zipPath = Join-Path $outDir "AG-unlock-windows-x64.zip"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "dist-win").Path, $zipPath)
-          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "release-win").Path "SHA256SUMS-windows.txt"), "$hash  AG-unlock-windows-x64.zip`n", [System.Text.UTF8Encoding]::new($false))
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($distDir, $zipPath)
+
+          $sumLines = Get-ChildItem -Path $outDir -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          }
+          [System.IO.File]::WriteAllLines((Join-Path $outDir "SHA256SUMS-windows.txt"), $sumLines, [System.Text.UTF8Encoding]::new($false))
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4

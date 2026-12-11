@@ -115,73 +115,80 @@
         </Border>
 
         <!-- No-UAC Service Banner -->
-        <Border Grid.Row="2" Background="#F3F4F6" CornerRadius="6" Padding="10,6" Margin="0,0,0,12">
-            <Grid>
-                <!-- Active -->
-                <Grid Visibility="{Binding HelperReady, Converter={StaticResource BoolToVis}}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="✓ Режим без UAC: активен (служба AGUnlockHostsService)"
-                               Foreground="#15803D"
-                               FontSize="12"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Content="Отключить режим без UAC"
-                            Padding="10,4"
-                            FontSize="12"
-                            Command="{Binding UninstallServiceCommand}" />
-                </Grid>
+        <Border Grid.Row="2" Background="#F3F4F6" CornerRadius="6" Padding="10,6" Margin="0,0,0,10">
+            <StackPanel>
+                <Grid>
+                    <!-- Active -->
+                    <Grid Visibility="{Binding HelperReady, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="✓ Режим без UAC: активен (служба AGUnlockHostsService)"
+                                   Foreground="#15803D"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="Отключить режим без UAC"
+                                Padding="10,4"
+                                FontSize="12"
+                                Command="{Binding UninstallServiceCommand}" />
+                    </Grid>
 
-                <!-- Update Needed -->
-                <Grid Visibility="{Binding ShowUpdateBanner, Converter={StaticResource BoolToVis}}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="⚠ Служба без UAC требует обновления"
-                               Foreground="#C2410C"
-                               FontSize="12"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Content="Обновить (1 раз)"
-                            Padding="10,4"
-                            FontSize="12"
-                            Margin="0,0,8,0"
-                            Command="{Binding InstallServiceCommand}" />
-                    <Button Grid.Column="2"
-                            Content="Удалить"
-                            Padding="10,4"
-                            FontSize="12"
-                            Command="{Binding UninstallServiceCommand}" />
-                </Grid>
+                    <!-- Update Needed -->
+                    <Grid Visibility="{Binding ShowUpdateBanner, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="⚠ Служба без UAC требует обновления"
+                                   Foreground="#C2410C"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="Обновить (1 раз)"
+                                Padding="10,4"
+                                FontSize="12"
+                                Margin="0,0,8,0"
+                                Command="{Binding InstallServiceCommand}" />
+                        <Button Grid.Column="2"
+                                Content="Удалить"
+                                Padding="10,4"
+                                FontSize="12"
+                                Command="{Binding UninstallServiceCommand}" />
+                    </Grid>
 
-                <!-- Off -->
-                <Grid Visibility="{Binding ShowOffBanner, Converter={StaticResource BoolToVis}}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="Режим без UAC: выключен"
-                               Foreground="#555555"
-                               FontSize="12"
-                               VerticalAlignment="Center" />
-                    <Button Grid.Column="1"
-                            Content="{Binding CopyCommandText}"
-                            Padding="10,4"
-                            FontSize="12"
-                            Margin="0,0,8,0"
-                            Command="{Binding CopyInstallCommand}" />
-                    <Button Grid.Column="2"
-                            Content="Настроить без UAC (1 раз)"
-                            Padding="10,4"
-                            FontSize="12"
-                            Command="{Binding InstallServiceCommand}" />
+                    <!-- Off -->
+                    <Grid Visibility="{Binding ShowOffBanner, Converter={StaticResource BoolToVis}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Режим без UAC: выключен"
+                                   Foreground="#555555"
+                                   FontSize="12"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Content="{Binding CopyCommandText}"
+                                Padding="10,4"
+                                FontSize="12"
+                                Margin="0,0,8,0"
+                                Command="{Binding CopyInstallCommand}" />
+                        <Button Grid.Column="2"
+                                Content="Настроить без UAC (1 раз)"
+                                Padding="10,4"
+                                FontSize="12"
+                                Command="{Binding InstallServiceCommand}" />
+                    </Grid>
                 </Grid>
-            </Grid>
+                <CheckBox Content="Запускать вместе с Windows (в трей)"
+                          IsChecked="{Binding AutoStartEnabled}"
+                          FontSize="12"
+                          Foreground="#374151"
+                          Margin="0,6,0,0" />
+            </StackPanel>
         </Border>
 
         <!-- Action Bar -->

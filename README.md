@@ -28,9 +28,9 @@
 
 ### Windows 10/11 (x64)
 
-1. Скачайте `AG-unlock-windows-x64.zip` из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases).
-2. Распакуйте архив в любую папку — `AGUnlock.App.exe` и `AGUnlock.HostsHelper.exe` должны лежать **рядом в одной папке**.
-3. Запустите `AGUnlock.App.exe`. При предупреждении SmartScreen нажмите **«Подробнее» → «Выполнить в любом случае»** (хеши можно сверить по `SHA256SUMS.txt`). Подробнее — в [windows/README.md](windows/README.md).
+1. Скачайте установщик `AG-unlock-setup-<версия>-x64.exe` (~2–3 МБ) или портативный `AG-unlock-windows-x64.zip` из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases).
+2. При необходимости установите [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0/runtime) (установщик проверит это сам).
+3. В самом приложении доступны системный трей (сворачивание при активном DNS, выход с очисткой `hosts` через меню трея) и галочка **«Запускать вместе с Windows (в трей)»**. Подробнее — в [windows/README.md](windows/README.md).
 
 ---
 

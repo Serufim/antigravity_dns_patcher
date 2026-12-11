@@ -19,26 +19,47 @@ public static class UpdateApplier
 
         var workDir = Path.Combine(Path.GetTempPath(), $"ag-unlock-update-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workDir);
-        var zipPath = Path.Combine(workDir, info.AssetName);
+        var assetPath = Path.Combine(workDir, info.AssetName);
         var extractDir = Path.Combine(workDir, "extracted");
 
         using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("AG-unlock", AppUpdater.CurrentVersion));
 
-        var zipBytes = await client.GetByteArrayAsync(info.AssetDownloadUrl, ct).ConfigureAwait(false);
-        await File.WriteAllBytesAsync(zipPath, zipBytes, ct).ConfigureAwait(false);
+        var assetBytes = await client.GetByteArrayAsync(info.AssetDownloadUrl, ct).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(assetPath, assetBytes, ct).ConfigureAwait(false);
 
         if (!string.IsNullOrWhiteSpace(info.ChecksumsUrl) && AppUpdater.IsAllowedDownloadUrl(info.ChecksumsUrl))
         {
             var checksumsText = await client.GetStringAsync(info.ChecksumsUrl, ct).ConfigureAwait(false);
-            if (!AppUpdater.VerifySha256(zipPath, info.AssetName, checksumsText))
+            if (!AppUpdater.VerifySha256(assetPath, info.AssetName, checksumsText))
             {
                 try { Directory.Delete(workDir, recursive: true); } catch { }
                 throw new EngineException("Контрольная сумма SHA-256 обновления не совпала");
             }
         }
 
-        ZipFile.ExtractToDirectory(zipPath, extractDir, overwriteFiles: true);
+        if (info.AssetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            var targetDirInfo = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            bool needElevation = !string.IsNullOrWhiteSpace(programFiles) &&
+                targetDirInfo.StartsWith(programFiles, StringComparison.OrdinalIgnoreCase);
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = assetPath,
+                Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS",
+                UseShellExecute = true,
+            };
+            if (needElevation)
+            {
+                psi.Verb = "runas";
+            }
+            Process.Start(psi);
+            return;
+        }
+
+        ZipFile.ExtractToDirectory(assetPath, extractDir, overwriteFiles: true);
         var newApp = Path.Combine(extractDir, "AGUnlock.App.exe");
         var newHelper = Path.Combine(extractDir, "AGUnlock.HostsHelper.exe");
         if (!File.Exists(newApp) || !File.Exists(newHelper))

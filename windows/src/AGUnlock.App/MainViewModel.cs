@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using AGUnlock.Core;
+using Application = System.Windows.Application;
+using Clipboard = System.Windows.Clipboard;
 
 namespace AGUnlock.App;
 
@@ -98,6 +100,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private bool _helperBundled;
     private bool _helperBusy;
     private bool _copiedCommand;
+    private bool _autoStartEnabled;
     private IReadOnlyDictionary<string, string> _pins = new Dictionary<string, string>();
 
     public ObservableCollection<ProviderItemViewModel> Sources { get; } = [];
@@ -107,6 +110,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public event Action<string>? DiagnosticsReady;
     public event Action<string>? ErrorRaised;
     public event Action? UpdateReadyToRestart;
+    public event Action? StateChanged;
 
     public MainViewModel()
     {
@@ -126,6 +130,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         ApplyUpdateCommand = new RelayCommand(_ => _ = ApplyUpdateAsync(), _ => AvailableUpdate != null && !UpdatingApp && !Stopping);
         OpenReleaseNotesCommand = new RelayCommand(_ => OpenReleaseNotes(), _ => AvailableUpdate != null);
 
+        _autoStartEnabled = AutoStartManager.IsEnabled();
         RefreshProviders();
         _ = RefreshHelperStatusAsync();
         PollHosts();
@@ -245,7 +250,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string Message
     {
         get => _message;
-        private set { if (_message != value) { _message = value; OnPropertyChanged(); } }
+        private set { if (_message != value) { _message = value; OnPropertyChanged(); StateChanged?.Invoke(); } }
     }
 
     public string SyncSummary
@@ -268,7 +273,25 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set { if (_stopping != value) { _stopping = value; OnPropertyChanged(); OnPropertyChanged(nameof(CanEditProviders)); RaiseAllCommands(); } }
     }
 
-    public bool CanEditProviders => !Active && !Stopping;
+    public bool AutoStartEnabled
+    {
+        get => _autoStartEnabled;
+        set
+        {
+            if (_autoStartEnabled == value) return;
+            try
+            {
+                AutoStartManager.SetEnabled(value);
+                _autoStartEnabled = value;
+                OnPropertyChanged();
+            }
+            catch (Exception ex)
+            {
+                SetError($"Не удалось изменить автозапуск: {ex.Message}");
+                OnPropertyChanged();
+            }
+        }
+    }
 
     public bool ProbingAll
     {
@@ -355,7 +378,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         CheckUpdatesCommand.RaiseCanExecuteChanged();
         ApplyUpdateCommand.RaiseCanExecuteChanged();
         OpenReleaseNotesCommand.RaiseCanExecuteChanged();
+        StateChanged?.Invoke();
     }
+
+    public bool CanEditProviders => !Active && !Stopping;
 
     private void AppendLog(string text)
     {
@@ -506,7 +532,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         {
             _store.SaveCustom(url, remove);
             if (!remove) CustomInput = string.Empty;
-            RefreshProviders();
+            _autoStartEnabled = AutoStartManager.IsEnabled();
+        RefreshProviders();
         }
         catch (Exception ex)
         {
@@ -591,7 +618,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         try
         {
             var (rep, _) = await _store.SyncOnlineAsync(_http, _network, includeFancy: true).ConfigureAwait(true);
-            RefreshProviders();
+            _autoStartEnabled = AutoStartManager.IsEnabled();
+        RefreshProviders();
             var summary = $"Обновлено: {rep.Total} DNS (из RussiaFancyLists +{rep.FancyAdded}, без Antigravity отсеяно {rep.FancySkippedGoogle})";
             if (rep.Warnings.Count > 0)
             {
