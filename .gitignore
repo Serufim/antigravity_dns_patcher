@@ -2,6 +2,9 @@ __pycache__/
 *.pyc
 *.log
 *.app/
+!windows/src/AGUnlock.App/
+windows/**/bin/
+windows/**/obj/
 build/
 dist/
 antigravity_dns.txt

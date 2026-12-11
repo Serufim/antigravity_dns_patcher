@@ -1,0 +1,35 @@
+<Window x:Class="AGUnlock.App.DiagnosticsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Диагностика Antigravity"
+        Width="680"
+        Height="500"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="CanResize">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="Диагностика Antigravity" FontSize="18" FontWeight="Bold" Margin="0,0,0,12" />
+        <TextBox x:Name="ReportTextBox"
+                 Grid.Row="1"
+                 IsReadOnly="True"
+                 TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto"
+                 BorderThickness="1"
+                 BorderBrush="#D0D0D0"
+                 Padding="10"
+                 FontFamily="Segoe UI"
+                 FontSize="13" />
+        <Button Grid.Row="2"
+                Content="Закрыть"
+                Width="100"
+                Height="30"
+                HorizontalAlignment="Right"
+                Margin="0,12,0,0"
+                IsDefault="True"
+                Click="OnCloseClick" />
+    </Grid>
+</Window>

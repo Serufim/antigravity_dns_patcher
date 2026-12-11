@@ -22,7 +22,7 @@ internal sealed class FakeNetworkProvider : INetworkProvider
 
 internal static class DnsTestPacketBuilder
 {
-    public static byte[] BuildAResponse(string domain, string url, string ip)
+    public static byte[] DecodeQueryBytes(string url)
     {
         var idx = url.IndexOf("?dns=", StringComparison.Ordinal);
         var b64 = url[(idx + 5)..].Replace('-', '+').Replace('_', '/');
@@ -31,7 +31,12 @@ internal static class DnsTestPacketBuilder
             case 2: b64 += "=="; break;
             case 3: b64 += "="; break;
         }
-        var query = Convert.FromBase64String(b64);
+        return Convert.FromBase64String(b64);
+    }
+
+    public static byte[] BuildAResponse(string domain, string url, string ip)
+    {
+        var query = DecodeQueryBytes(url);
         ushort id = (ushort)((query[0] << 8) | query[1]);
         var addr = IPAddress.Parse(ip).GetAddressBytes();
 

@@ -61,8 +61,9 @@ public class ProviderStoreTests : IDisposable
                 var host = resolve!.Value.Host;
                 if (host is "dns.google" or "cloudflare-dns.com")
                 {
-                    // Return bootstrap IP for provider host resolution or Google IP for target domain
-                    var ip = url.Contains("daily-cloudcode-pa") ? "142.250.74.14" : "95.216.1.2";
+                    var qBytes = DnsTestPacketBuilder.DecodeQueryBytes(url);
+                    var isCloudCode = Encoding.ASCII.GetString(qBytes).Contains("cloudcode-pa", StringComparison.Ordinal);
+                    var ip = isCloudCode ? "142.250.74.14" : "95.216.1.2";
                     return new DirectHttpResponse(200, resolve.Value.Ip, 0.01, "application/dns-message", DnsTestPacketBuilder.BuildAResponse("", url, ip));
                 }
                 var ans = host == "good.dns.example" ? "185.4.64.180" : "142.250.74.14";

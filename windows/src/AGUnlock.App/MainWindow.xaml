@@ -1,0 +1,249 @@
+<Window x:Class="AGUnlock.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AG unlock"
+        Width="920"
+        Height="740"
+        MinWidth="880"
+        MinHeight="700"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="160" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="AG unlock" FontSize="22" FontWeight="Bold" />
+                <TextBox Text="{Binding Message, Mode=OneWay}"
+                         IsReadOnly="True"
+                         BorderThickness="0"
+                         Background="Transparent"
+                         Foreground="#555555"
+                         Margin="0,3,0,0" />
+            </StackPanel>
+            <Button Grid.Column="1"
+                    Content="Включить"
+                    Padding="14,6"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    IsDefault="True"
+                    Command="{Binding StartCommand}" />
+            <Button Grid.Column="2"
+                    Content="Выключить / восстановить DNS"
+                    Padding="14,6"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    Command="{Binding StopCommand}" />
+        </Grid>
+
+        <!-- No-UAC Service Banner -->
+        <Border Grid.Row="1" Background="#F3F4F6" CornerRadius="6" Padding="10,6" Margin="0,0,0,12">
+            <Grid>
+                <!-- Active -->
+                <Grid Visibility="{Binding HelperReady, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="✓ Режим без UAC: активен (служба AGUnlockHostsService)"
+                               Foreground="#15803D"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="Отключить режим без UAC"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding UninstallServiceCommand}" />
+                </Grid>
+
+                <!-- Update Needed -->
+                <Grid Visibility="{Binding ShowUpdateBanner, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="⚠ Служба без UAC требует обновления"
+                               Foreground="#C2410C"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="Обновить (1 раз)"
+                            Padding="10,4"
+                            FontSize="12"
+                            Margin="0,0,8,0"
+                            Command="{Binding InstallServiceCommand}" />
+                    <Button Grid.Column="2"
+                            Content="Удалить"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding UninstallServiceCommand}" />
+                </Grid>
+
+                <!-- Off -->
+                <Grid Visibility="{Binding ShowOffBanner, Converter={StaticResource BoolToVis}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Режим без UAC: выключен"
+                               Foreground="#555555"
+                               FontSize="12"
+                               VerticalAlignment="Center" />
+                    <Button Grid.Column="1"
+                            Content="{Binding CopyCommandText}"
+                            Padding="10,4"
+                            FontSize="12"
+                            Margin="0,0,8,0"
+                            Command="{Binding CopyInstallCommand}" />
+                    <Button Grid.Column="2"
+                            Content="Настроить без UAC (1 раз)"
+                            Padding="10,4"
+                            FontSize="12"
+                            Command="{Binding InstallServiceCommand}" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Action Bar -->
+        <Grid Grid.Row="2" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button Grid.Column="0" Content="Открыть Antigravity" Padding="10,5" Command="{Binding OpenAntigravityCommand}" />
+            <Button Grid.Column="1" Content="Диагностика Antigravity" Padding="10,5" Margin="8,0,0,0" Command="{Binding DiagnoseCommand}" />
+            <Button Grid.Column="3" Content="{Binding CheckAllButtonText}" Padding="10,5" Margin="0,0,8,0" Command="{Binding CheckAllCommand}" />
+            <Button Grid.Column="4" Content="{Binding SyncButtonText}" Padding="10,5" Command="{Binding SyncOnlineCommand}" />
+        </Grid>
+
+        <!-- Sync Summary -->
+        <TextBox Grid.Row="3"
+                 Text="{Binding SyncSummary, Mode=OneWay}"
+                 Visibility="{Binding HasSyncSummary, Converter={StaticResource BoolToVis}}"
+                 IsReadOnly="True"
+                 BorderThickness="0"
+                 Background="Transparent"
+                 Foreground="#555555"
+                 FontSize="12"
+                 Margin="0,0,0,10" />
+
+        <!-- Provider Selector -->
+        <Grid Grid.Row="4" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Источник для включения:" VerticalAlignment="Center" Margin="0,0,10,0" />
+            <ComboBox Grid.Column="1"
+                      ItemsSource="{Binding PickerOptions}"
+                      DisplayMemberPath="Display"
+                      SelectedValuePath="Id"
+                      SelectedValue="{Binding SelectedProviderId}"
+                      IsEnabled="{Binding CanEditProviders}"
+                      Padding="6,4" />
+        </Grid>
+
+        <!-- Custom DoH Input -->
+        <Grid Grid.Row="5" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox Text="{Binding CustomInput, UpdateSourceTrigger=PropertyChanged}"
+                     Padding="6,5"
+                     ToolTip="Полный DoH: https://сервер/dns-query/ключ" />
+            <Button Grid.Column="1"
+                    Content="Добавить"
+                    Padding="12,5"
+                    Margin="8,0,0,0"
+                    Command="{Binding AddCustomCommand}" />
+        </Grid>
+
+        <!-- Provider List -->
+        <ListView Grid.Row="6"
+                  ItemsSource="{Binding Sources}"
+                  HorizontalContentAlignment="Stretch"
+                  Margin="0,0,0,8">
+            <ListView.ItemTemplate>
+                <DataTemplate>
+                    <Grid Margin="2,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBox Text="{Binding Url, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     BorderThickness="0"
+                                     Background="Transparent"
+                                     FontWeight="Medium" />
+                            <TextBlock Text="{Binding StatusText}"
+                                       Foreground="#555555"
+                                       FontSize="12"
+                                       Margin="2,2,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Content="Проверить"
+                                Padding="10,4"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding DataContext.CheckOneCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}" />
+                        <Button Grid.Column="2"
+                                Content="Удалить"
+                                Padding="10,4"
+                                Margin="8,0,0,0"
+                                VerticalAlignment="Center"
+                                Visibility="{Binding Custom, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding DataContext.RemoveCustomCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                CommandParameter="{Binding}" />
+                    </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+
+        <TextBlock Grid.Row="7"
+                   Text="Проверка не меняет систему. Доступность API не гарантирует ответ модели с аккаунтом."
+                   Foreground="#555555"
+                   FontSize="12"
+                   Margin="0,0,0,10" />
+
+        <TextBlock Grid.Row="8" Text="Журнал сеанса" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+        <TextBox x:Name="LogTextBox"
+                 Grid.Row="9"
+                 Text="{Binding DisplayLog, Mode=OneWay}"
+                 IsReadOnly="True"
+                 TextWrapping="Wrap"
+                 VerticalScrollBarVisibility="Auto"
+                 FontFamily="Consolas"
+                 FontSize="12"
+                 Padding="8"
+                 Background="#FAFAFA"
+                 BorderBrush="#D0D0D0"
+                 BorderThickness="1"
+                 TextChanged="OnLogTextChanged" />
+    </Grid>
+</Window>
