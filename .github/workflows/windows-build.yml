@@ -48,11 +48,17 @@ jobs:
       - name: Generate SHA256SUMS and portable zip
         shell: pwsh
         run: |
-          Get-ChildItem -Path dist-win -File | Sort-Object Name | ForEach-Object {
+          $ErrorActionPreference = "Stop"
+          $sumsPath = Join-Path (Resolve-Path "dist-win").Path "SHA256SUMS.txt"
+          $lines = Get-ChildItem -Path "dist-win" -File | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"
-          } | Out-File -FilePath dist-win/SHA256SUMS.txt -Encoding utf8
-          Compress-Archive -Path dist-win/* -DestinationPath AG-unlock-windows-x64.zip -Force
+          }
+          [System.IO.File]::WriteAllLines($sumsPath, $lines, [System.Text.UTF8Encoding]::new($false))
+          $zipPath = Join-Path $PWD "AG-unlock-windows-x64.zip"
+          if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path "dist-win").Path, $zipPath)
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
