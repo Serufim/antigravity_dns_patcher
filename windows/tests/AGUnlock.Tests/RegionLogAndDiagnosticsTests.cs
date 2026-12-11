@@ -55,6 +55,12 @@ public class RegionLogAndDiagnosticsTests : IDisposable
         Assert.True(res.ModelAnswered);
         Assert.True(res.RegionBlocked);
         Assert.True(res.ProxyDropped);
+
+        File.AppendAllText(logPath,
+            "request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": EOF\n");
+        var eofRes = monitor.Poll();
+        Assert.True(eofRes.ProxyDropped);
+        Assert.False(eofRes.ModelAnswered);
     }
 
     [Fact]

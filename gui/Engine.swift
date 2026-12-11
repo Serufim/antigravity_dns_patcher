@@ -1001,7 +1001,9 @@ final class RegionLogMonitor {
                 line.contains("\"reason\": \"unsupported_location\"") {
                 result.regionBlocked = true
             }
-            if line.contains("stream reading error: unexpected eof") || line.contains("use of closed network connection") {
+            if line.contains("stream reading error: unexpected eof") ||
+                line.contains("use of closed network connection") ||
+                (line.contains("streamgeneratecontent") && (line.contains("\": eof") || line.contains("unexpected eof"))) {
                 result.proxyDropped = true
             }
             if line.contains("unavailable (code 503)") || line.contains("experiencing high traffic") {

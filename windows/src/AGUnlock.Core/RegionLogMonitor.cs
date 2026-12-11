@@ -164,7 +164,10 @@ public sealed class RegionLogMonitor
                         regionBlocked = true;
                     }
                     if (line.Contains("stream reading error: unexpected eof", StringComparison.OrdinalIgnoreCase) ||
-                        line.Contains("use of closed network connection", StringComparison.OrdinalIgnoreCase))
+                        line.Contains("use of closed network connection", StringComparison.OrdinalIgnoreCase) ||
+                        (line.Contains("streamgeneratecontent", StringComparison.OrdinalIgnoreCase) &&
+                         (line.Contains("\": eof", StringComparison.OrdinalIgnoreCase) ||
+                          line.Contains("unexpected eof", StringComparison.OrdinalIgnoreCase))))
                     {
                         proxyDropped = true;
                     }
