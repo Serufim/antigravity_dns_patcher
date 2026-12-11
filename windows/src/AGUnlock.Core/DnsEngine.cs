@@ -20,7 +20,7 @@ public sealed class HostResolveCache
             return hit;
         }
 
-        var task = _inflight.GetOrAdd(host, _ => Task.Run(async () =>
+        var task = _inflight.GetOrAdd(host, _key => Task.Run(async () =>
         {
             try
             {
