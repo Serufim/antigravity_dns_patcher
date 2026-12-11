@@ -311,7 +311,7 @@ public sealed class ProviderStore
                         var fresh = (await cache.GetAddressesAsync(host, network, http, ct).ConfigureAwait(false))
                             .OrderBy(ip => ip, StringComparer.Ordinal)
                             .ToList();
-                        return (Kind: 0, Entry: new SyncedEntry(cand.Url, cand.Name, fresh, "RussiaFancyLists"));
+                        return (Kind: 0, Entry: (SyncedEntry?)new SyncedEntry(cand.Url, cand.Name, fresh, "RussiaFancyLists"));
                     })).ConfigureAwait(false);
 
                     foreach (var (kind, entry) in outcomes)

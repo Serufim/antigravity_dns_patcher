@@ -83,7 +83,7 @@ public class DnsWireTests
         resp.Write([0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3C, 0x00, 0x04, 127, 0, 0, 1]);
 
         var ips = DnsWire.ParseDnsAnswers(resp.ToArray(), domain, id);
-        Assert.Equal(["185.4.64.180"], ips);
+        Assert.Equal(new[] { "185.4.64.180" }, ips);
     }
 
     [Fact]
