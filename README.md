@@ -8,6 +8,8 @@
 
 Скачайте DMG из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases), откройте его и перенесите **AG unlock.app** в «Программы». Релиз 2.0.0 — 100% нативное Swift-приложение для **Apple Silicon, macOS 13+** (без Python и PyInstaller внутри `.app`).
 
+> **Для Windows 10/11 (x64):** нативный клиент `AGUnlock.App.exe` (WPF / .NET 8) и инструкция по сборке и запуску находятся в [windows/README.md](windows/README.md).
+
 Приложение подписано локально, без Apple Developer ID и нотариализации. macOS может заблокировать первое открытие: разрешите его в «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть», если доверяете скачанному релизу.
 
 ## Использование
