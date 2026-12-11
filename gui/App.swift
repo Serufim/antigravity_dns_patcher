@@ -351,15 +351,17 @@ final class Model: ObservableObject {
                                 self.modelHealthIsOk = false
                                 self.appendLog("Запрос дошёл до Google, но исчерпана квота аккаунта (429).")
                             }
-                            if (logEvents.regionBlocked || logEvents.proxyDropped),
-                               let applied = appliedAt,
-                               Date().timeIntervalSince(applied) >= 30 {
-                                rejected.formUnion(currentPins.values)
-                                try await HostsClient.runHelper(["clear", sessionToken], useSudoNoPass: useNoPass)
-                                self.appendLog(logEvents.regionBlocked
-                                    ? "Новый региональный отказ в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход."
-                                    : "Обрыв соединения через прокси в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход.")
-                                currentPins = [:]
+                            if let applied = appliedAt {
+                                let elapsedSinceApply = Date().timeIntervalSince(applied)
+                                if (logEvents.proxyDropped && elapsedSinceApply >= 5) ||
+                                    (logEvents.regionBlocked && elapsedSinceApply >= 30) {
+                                    rejected.formUnion(currentPins.values)
+                                    try await HostsClient.runHelper(["clear", sessionToken], useSudoNoPass: useNoPass)
+                                    self.appendLog(logEvents.regionBlocked
+                                        ? "Новый региональный отказ в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход."
+                                        : "Обрыв соединения через прокси в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход.")
+                                    currentPins = [:]
+                                }
                             }
                         }
                         if !currentPins.isEmpty, !(await isPlanHealthy(currentPins, network: network)) {

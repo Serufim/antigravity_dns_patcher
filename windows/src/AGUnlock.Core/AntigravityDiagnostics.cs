@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Text;
 
 namespace AGUnlock.Core;
@@ -145,6 +147,11 @@ public static class AntigravityDiagnostics
 
         lines.AddRange([
             string.Empty,
+            "Сетевая диагностика Windows:",
+            $"Активный лог Antigravity: {RegionLogMonitor.DiscoverWindowsLogPath() ?? "не найден"}",
+            FormatProxyEnvironment(),
+            FormatActiveAdapters(),
+            string.Empty,
             "Что делать:",
             "1. Включи DNS, дождись применённых пинов и открой Antigravity.",
             "2. Проверь новый запрос модели в приложении.",
@@ -155,5 +162,58 @@ public static class AntigravityDiagnostics
         ]);
 
         return string.Join(Environment.NewLine, lines);
+    }
+
+    public static string FormatProxyEnvironment(Func<string, string?>? getEnv = null)
+    {
+        getEnv ??= Environment.GetEnvironmentVariable;
+        var found = new List<string>();
+        foreach (var name in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY" })
+        {
+            var val = getEnv(name) ?? getEnv(name.ToLowerInvariant());
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                found.Add($"{name}={val}");
+            }
+        }
+        return found.Count == 0
+            ? "Системные переменные прокси (HTTP_PROXY/HTTPS_PROXY): не заданы"
+            : "Системные переменные прокси: " + string.Join(", ", found);
+    }
+
+    private static string FormatActiveAdapters()
+    {
+        try
+        {
+            var nics = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .Take(6)
+                .ToList();
+            if (nics.Count == 0)
+            {
+                return "Активные сетевые адаптеры: не найдены";
+            }
+            var items = new List<string>();
+            foreach (var nic in nics)
+            {
+                string mtu = "?";
+                try { mtu = nic.GetIPProperties().GetIPv4Properties().Mtu.ToString(); } catch { }
+                bool hasGlobalV6 = false;
+                try
+                {
+                    hasGlobalV6 = nic.GetIPProperties().UnicastAddresses.Any(a =>
+                        a.Address.AddressFamily == AddressFamily.InterNetworkV6 &&
+                        !a.Address.IsIPv6LinkLocal &&
+                        !a.Address.IsIPv6SiteLocal);
+                }
+                catch { }
+                items.Add($"{nic.Name} (MTU {mtu}, IPv6: {(hasGlobalV6 ? "да" : "нет")})");
+            }
+            return "Активные адаптеры: " + string.Join("; ", items);
+        }
+        catch (Exception ex)
+        {
+            return $"Активные адаптеры: не удалось определить ({ex.Message})";
+        }
     }
 }

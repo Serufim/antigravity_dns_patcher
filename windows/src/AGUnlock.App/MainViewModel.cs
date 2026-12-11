@@ -669,6 +669,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             {
                 AppendLog("Лог Antigravity пока не найден; ожидаю его появления.");
             }
+            else
+            {
+                AppendLog($"Мониторинг лога Antigravity: {regionMonitor.CurrentPath}");
+            }
 
             NetworkSnapshot? activeNetwork = null;
             var rejected = new HashSet<string>(StringComparer.Ordinal);
@@ -714,9 +718,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                             SetModelHealth("⚠ Квота аккаунта исчерпана (429)", "warn");
                             AppendLog("Запрос дошёл до Google, но исчерпана квота аккаунта (429).");
                         }
-                        if ((logEvents.RegionBlocked || logEvents.ProxyDropped) &&
-                            appliedAt.HasValue &&
-                            (DateTime.UtcNow - appliedAt.Value).TotalSeconds >= 30)
+                        var elapsedSinceApply = appliedAt.HasValue ? (DateTime.UtcNow - appliedAt.Value).TotalSeconds : 0.0;
+                        bool shouldSwitch = appliedAt.HasValue &&
+                            ((logEvents.ProxyDropped && elapsedSinceApply >= 5) ||
+                             (logEvents.RegionBlocked && elapsedSinceApply >= 30));
+                        if (shouldSwitch)
                         {
                             foreach (var ip in currentPins.Values) rejected.Add(ip);
                             await HostsClient.RunHelperAsync(["clear", sessionToken], useService, ct).ConfigureAwait(true);

@@ -30,36 +30,80 @@ public sealed class RegionLogMonitor
     }
 
     public static string? DiscoverWindowsLogPath()
+        => DiscoverWindowsLogPath(null, null);
+
+    public static string? DiscoverWindowsLogPath(IEnumerable<string>? profileRoots, string? userProfile)
     {
         var candidates = new List<string>();
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roots = (profileRoots ?? [
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        ]).Where(r => !string.IsNullOrWhiteSpace(r)).Distinct(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var root in new[] { appData, localAppData })
+        foreach (var root in roots)
         {
-            if (string.IsNullOrWhiteSpace(root))
+            if (!Directory.Exists(root))
             {
                 continue;
             }
-            var logsDir = Path.Combine(root, "Antigravity", "logs");
-            if (!Directory.Exists(logsDir))
-            {
-                continue;
-            }
+            IEnumerable<string> productDirs;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(logsDir, "language_server*.log", SearchOption.AllDirectories))
-                {
-                    candidates.Add(file);
-                }
+                productDirs = Directory.EnumerateDirectories(root, "Antigravity*").Take(8);
             }
             catch
             {
-                // Ignore inaccessible subdirectories
+                continue;
+            }
+
+            foreach (var productDir in productDirs)
+            {
+                var logsDir = Path.Combine(productDir, "logs");
+                if (!Directory.Exists(logsDir))
+                {
+                    continue;
+                }
+                foreach (var pattern in new[] { "language_server*.log", "ls-main.log" })
+                {
+                    try
+                    {
+                        foreach (var file in Directory.EnumerateFiles(logsDir, pattern, SearchOption.AllDirectories))
+                        {
+                            candidates.Add(file);
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore inaccessible subdirectories
+                    }
+                }
+            }
+        }
+
+        var home = string.IsNullOrWhiteSpace(userProfile)
+            ? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+            : userProfile;
+        if (!string.IsNullOrWhiteSpace(home))
+        {
+            var cliLogs = Path.Combine(home, ".gemini", "antigravity-cli", "log");
+            if (Directory.Exists(cliLogs))
+            {
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(cliLogs, "cli-*.log", SearchOption.TopDirectoryOnly))
+                    {
+                        candidates.Add(file);
+                    }
+                }
+                catch
+                {
+                    // Ignore inaccessible CLI log dir
+                }
             }
         }
 
         return candidates
+            .Distinct(StringComparer.OrdinalIgnoreCase)
             .Select(p => new FileInfo(p))
             .Where(fi => fi.Exists)
             .OrderByDescending(fi => fi.LastWriteTimeUtc)

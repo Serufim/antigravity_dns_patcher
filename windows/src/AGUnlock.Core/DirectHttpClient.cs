@@ -14,6 +14,7 @@ public interface IDirectHttpClient
         (string Host, string Ip)? resolve = null,
         bool postJsonEmpty = false,
         bool isDoh = false,
+        byte[]? postBody = null,
         CancellationToken ct = default);
 }
 
@@ -29,6 +30,7 @@ public sealed class DirectHttpClient : IDirectHttpClient
         (string Host, string Ip)? resolve = null,
         bool postJsonEmpty = false,
         bool isDoh = false,
+        byte[]? postBody = null,
         CancellationToken ct = default)
     {
         string peerIp = string.Empty;
@@ -100,14 +102,20 @@ public sealed class DirectHttpClient : IDirectHttpClient
             Timeout = RequestTimeout
         };
 
-        using var request = new HttpRequestMessage(postJsonEmpty ? HttpMethod.Post : HttpMethod.Get, url);
+        bool isPost = postJsonEmpty || postBody != null;
+        using var request = new HttpRequestMessage(isPost ? HttpMethod.Post : HttpMethod.Get, url);
         if (isDoh)
         {
             request.Version = HttpVersion.Version20;
             request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/dns-message"));
         }
-        if (postJsonEmpty)
+        if (postBody != null)
+        {
+            request.Content = new ByteArrayContent(postBody);
+            request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        }
+        else if (postJsonEmpty)
         {
             request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
         }
