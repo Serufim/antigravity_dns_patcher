@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace AGUnlock.Core;
@@ -49,6 +50,9 @@ public sealed class HostResolveCache
 
 public static class DnsEngine
 {
+    private static readonly byte[] LargeProbePayload =
+        Encoding.UTF8.GetBytes("{\"padding\":\"" + new string('a', 65536) + "\"}");
+
     public static async Task<string[]> ResolveWireAsync(
         string domain,
         DnsProvider provider,
@@ -213,6 +217,51 @@ public static class DnsEngine
                 if (stable && attempt != attempts - 1)
                 {
                     await Task.Delay(500, ct).ConfigureAwait(false);
+                }
+            }
+
+            if (stable && domain.Contains("cloudcode-pa.", StringComparison.Ordinal))
+            {
+                try
+                {
+                    var largeReply = await http.SendAsync(
+                        $"https://{domain}/v1internal:loadCodeAssist",
+                        localSourceIp: network.ProbeSourceIp,
+                        resolve: (domain, ip),
+                        postJsonEmpty: true,
+                        postBody: LargeProbePayload,
+                        ct: ct).ConfigureAwait(false);
+
+                    if (!string.Equals(largeReply.PeerIp, ip, StringComparison.Ordinal))
+                    {
+                        throw new EngineException("peer IP отличается от кандидата");
+                    }
+
+                    using var doc = JsonDocument.Parse(largeReply.Body);
+                    var statusText = doc.RootElement.TryGetProperty("error", out var err) &&
+                                     err.TryGetProperty("status", out var st) &&
+                                     st.ValueKind == JsonValueKind.String
+                        ? st.GetString()
+                        : null;
+
+                    if (largeReply.StatusCode != 401 || !string.Equals(statusText, "UNAUTHENTICATED", StringComparison.Ordinal))
+                    {
+                        throw new EngineException($"API HTTP {largeReply.StatusCode}");
+                    }
+
+                    samples.Add(largeReply.ElapsedSeconds);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw new EngineCancelledException();
+                }
+                catch (EngineCancelledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new EngineException($"Рвёт крупные запросы (64 КБ POST: {ex.Message})", ex);
                 }
             }
 

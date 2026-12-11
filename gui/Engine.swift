@@ -197,7 +197,7 @@ func runProcess(_ executable: String, _ arguments: [String], timeout: TimeInterv
     }
 }
 
-func curlRequest(url: String, interface: String? = nil, resolve: (String, String)? = nil, post: Bool = false) async throws -> CurlReply {
+func curlRequest(url: String, interface: String? = nil, resolve: (String, String)? = nil, post: Bool = false, postBody: Data? = nil) async throws -> CurlReply {
     let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("ag-dns-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: tmpDir) }
@@ -222,7 +222,11 @@ func curlRequest(url: String, interface: String? = nil, resolve: (String, String
     if url.contains("?dns=") {
         args += ["--http2", "-H", "accept: application/dns-message"]
     }
-    if post {
+    if let payload = postBody {
+        let reqFile = tmpDir.appendingPathComponent("req.json")
+        try payload.write(to: reqFile, options: .atomic)
+        args += ["-H", "Content-Type: application/json", "--data-binary", "@\(reqFile.path)"]
+    } else if post {
         args += ["-H", "Content-Type: application/json", "--data", "{}"]
     }
 
@@ -442,6 +446,28 @@ func probeEndpoint(domain: String, ip: String, network: NetworkSnapshot, stable:
             samples.append(reply.elapsed)
             if stable && attempt != attempts - 1 {
                 try await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        if stable && domain.contains("cloudcode-pa.") {
+            let largePayload = Data(("{\"padding\":\"" + String(repeating: "a", count: 65536) + "\"}").utf8)
+            do {
+                let largeReply = try await curlRequest(url: "https://\(domain)/v1internal:loadCodeAssist", interface: network.probeInterface, resolve: (domain, ip), post: true, postBody: largePayload)
+                if largeReply.peer != ip {
+                    throw EngineError.failure("peer IP отличается от кандидата")
+                }
+                guard let obj = try? JSONSerialization.jsonObject(with: largeReply.body) as? [String: Any],
+                      let err = obj["error"] as? [String: Any],
+                      largeReply.code == 401,
+                      (err["status"] as? String) == "UNAUTHENTICATED" else {
+                    throw EngineError.failure("API HTTP \(largeReply.code)")
+                }
+                samples.append(largeReply.elapsed)
+            } catch is CancellationError {
+                throw EngineError.cancelled("Остановлено пользователем")
+            } catch EngineError.cancelled(let msg) {
+                throw EngineError.cancelled(msg)
+            } catch {
+                throw EngineError.failure("Рвёт крупные запросы (64 КБ POST: \(error.localizedDescription))")
             }
         }
         return (true, samples.max() ?? 0, "TLS/API transport OK; генерация не проверена")

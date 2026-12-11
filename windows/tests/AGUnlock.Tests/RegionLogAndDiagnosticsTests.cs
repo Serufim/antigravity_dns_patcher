@@ -64,6 +64,40 @@ public class RegionLogAndDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void DiscoverWindowsLogPath_FindsIdeLsMainAndNewerCliLogs()
+    {
+        var roaming = Path.Combine(_tempDir, "Roaming");
+        var ideLogDir = Path.Combine(roaming, "Antigravity IDE", "logs", "20261211");
+        Directory.CreateDirectory(ideLogDir);
+        var lsMain = Path.Combine(ideLogDir, "ls-main.log");
+        File.WriteAllText(lsMain, "ide log\n");
+        File.SetLastWriteTimeUtc(lsMain, DateTime.UtcNow.AddMinutes(-5));
+
+        var userProfile = Path.Combine(_tempDir, "User");
+        var cliLogDir = Path.Combine(userProfile, ".gemini", "antigravity-cli", "log");
+        Directory.CreateDirectory(cliLogDir);
+        var cliLog = Path.Combine(cliLogDir, "cli-20261211.log");
+
+        var foundIde = RegionLogMonitor.DiscoverWindowsLogPath([roaming], userProfile);
+        Assert.Equal(lsMain, foundIde);
+
+        File.WriteAllText(cliLog, "cli log\n");
+        File.SetLastWriteTimeUtc(cliLog, DateTime.UtcNow);
+        var foundCli = RegionLogMonitor.DiscoverWindowsLogPath([roaming], userProfile);
+        Assert.Equal(cliLog, foundCli);
+    }
+
+    [Fact]
+    public void AntigravityDiagnostics_FormatProxyEnvironment_ReportsConfiguredAndEmpty()
+    {
+        var none = AntigravityDiagnostics.FormatProxyEnvironment(_ => null);
+        Assert.Contains("не заданы", none);
+
+        var set = AntigravityDiagnostics.FormatProxyEnvironment(k => k == "HTTPS_PROXY" ? "http://127.0.0.1:8080" : null);
+        Assert.Contains("HTTPS_PROXY=http://127.0.0.1:8080", set);
+    }
+
+    [Fact]
     public void AntigravityDiagnostics_CountMarkers_DetectsOriginalAndPatched()
     {
         var binPath = Path.Combine(_tempDir, "language_server.bin");

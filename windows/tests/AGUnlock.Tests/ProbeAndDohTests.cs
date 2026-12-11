@@ -6,11 +6,16 @@ namespace AGUnlock.Tests;
 
 internal sealed class FakeDirectHttpClient : IDirectHttpClient
 {
-    private readonly Func<string, string?, (string Host, string Ip)?, bool, bool, DirectHttpResponse> _handler;
+    private readonly Func<string, string?, (string Host, string Ip)?, bool, bool, byte[]?, DirectHttpResponse> _handler;
 
     public int CallCount { get; private set; }
 
     public FakeDirectHttpClient(Func<string, string?, (string Host, string Ip)?, bool, bool, DirectHttpResponse> handler)
+    {
+        _handler = (url, src, res, post, isDoh, _) => handler(url, src, res, post, isDoh);
+    }
+
+    public FakeDirectHttpClient(Func<string, string?, (string Host, string Ip)?, bool, bool, byte[]?, DirectHttpResponse> handler)
     {
         _handler = handler;
     }
@@ -21,10 +26,11 @@ internal sealed class FakeDirectHttpClient : IDirectHttpClient
         (string Host, string Ip)? resolve = null,
         bool postJsonEmpty = false,
         bool isDoh = false,
+        byte[]? postBody = null,
         CancellationToken ct = default)
     {
         CallCount++;
-        return Task.FromResult(_handler(url, localSourceIp, resolve, postJsonEmpty, isDoh));
+        return Task.FromResult(_handler(url, localSourceIp, resolve, postJsonEmpty, isDoh, postBody));
     }
 }
 
@@ -130,5 +136,55 @@ public class ProbeAndDohTests
         var provider = new DnsProvider("test", "https://dns.example/dns-query", ["188.114.96.12"], "custom");
         var ips = await DnsEngine.ResolveWireAsync("daily-cloudcode-pa.googleapis.com", provider, DirectNet, client);
         Assert.Empty(ips);
+    }
+
+    [Fact]
+    public async Task ProbeEndpoint_StableMode_RejectsProxyThatDrops64KbPost()
+    {
+        var client = new FakeDirectHttpClient((_, _, _, _, _, postBody) =>
+        {
+            if (postBody != null && postBody.Length >= 65536)
+            {
+                throw new EngineException("EOF");
+            }
+            return new DirectHttpResponse(
+                401,
+                "185.4.64.180",
+                0.02,
+                "application/json",
+                Encoding.UTF8.GetBytes("{\"error\":{\"status\":\"UNAUTHENTICATED\"}}"));
+        });
+
+        var (ok, _, reason) = await DnsEngine.ProbeEndpointAsync(
+            "daily-cloudcode-pa.googleapis.com",
+            "185.4.64.180",
+            DirectNet,
+            client,
+            stable: true);
+
+        Assert.False(ok);
+        Assert.Contains("Рвёт крупные запросы", reason);
+    }
+
+    [Fact]
+    public async Task ProbeEndpoint_StableMode_AcceptsProxyPassing64KbPost()
+    {
+        var client = new FakeDirectHttpClient((_, _, _, _, _, _) =>
+            new DirectHttpResponse(
+                401,
+                "185.4.64.180",
+                0.02,
+                "application/json",
+                Encoding.UTF8.GetBytes("{\"error\":{\"status\":\"UNAUTHENTICATED\"}}")));
+
+        var (ok, _, _) = await DnsEngine.ProbeEndpointAsync(
+            "daily-cloudcode-pa.googleapis.com",
+            "185.4.64.180",
+            DirectNet,
+            client,
+            stable: true);
+
+        Assert.True(ok);
+        Assert.Equal(4, client.CallCount);
     }
 }
