@@ -26,4 +26,4 @@
 
 - [x] 4.1 Create `.github/workflows/windows-build.yml` on `windows-latest` to restore, build, run `dotnet test`, publish self-contained single-file `win-x64` executables (`AGUnlock.App.exe`, `AGUnlock.HostsHelper.exe`), package the portable `.zip` artifact, and upload release assets on version tags.
 - [x] 4.2 Write `windows/README.md` (installation, Windows SmartScreen instructions, one-time no-UAC service setup/removal, recovery, and CI build) and add a link from root `README.md`.
-- [ ] 4.3 Push `feat/windows-gui` (or trigger CI) and verify the `windows-latest` GitHub Actions workflow passes all build, `dotnet test`, and single-file publish steps.
+- [x] 4.3 Push `feat/windows-gui` (or trigger CI) and verify the `windows-latest` GitHub Actions workflow passes all build, `dotnet test`, and single-file publish steps.
