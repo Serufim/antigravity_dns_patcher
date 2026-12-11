@@ -1,78 +1,106 @@
 # AG unlock
 
-Лёгкое нативное приложение для macOS: временные DNS-пины для Antigravity, список своих DoH, проверка каждого источника и автоматическое переключение при сбоях.
+Лёгкое нативное приложение для **macOS (Apple Silicon, macOS 13+)** и **Windows 10/11 (x64)**: временные DNS-пины для Antigravity, список своих DoH, проверка каждого источника, автоматическое переключение при сбоях и встроенное обновление с GitHub.
 
 ![AG unlock](gui/assets/AG-unlock.png)
 
+## Что нового в v2.1.0
+
+- **Нативный клиент для Windows** (`AGUnlock.App.exe` + `AGUnlock.HostsHelper.exe`, WPF / .NET 8) с полным паритетом функций macOS и опциональной службой без повторного UAC.
+- **Умный разбор логов Antigravity** (на обеих ОС):
+  - Автоматически переключает DNS-выход при `400 User location is not supported`, при `403 unsupported_location` (ошибка входа) и при обрывах соединения через прокси (`unexpected eof` / `use of closed network connection`).
+  - Отличает серверные проблемы Google от поломки DNS и показывает статус прямо в шапке окна:
+    - **Зелёный (`✓ Модель ответила`)** — обход работает, получена реальная генерация (`ResponseID`).
+    - **Оранжевый (`⚠ Модель перегружена (503)`)** — запрос дошёл до Google, нужно просто выбрать другую модель в чате Antigravity.
+    - **Оранжевый (`⚠ Квота аккаунта исчерпана (429)`)** — запрос дошёл до Google, закончились лимиты аккаунта.
+- **Защита под Windows:** устойчивость к кратковременным блокировкам `hosts` антивирусом/Windows Defender и точечный сброс DNS-кэша (`DnsFlushResolverCacheEntry_W`).
+- **Встроенное автообновление с GitHub:** проверка новых релизов при запуске и раз в 8 часов (+ кнопка **«Проверить обновления»**), сверка `SHA256SUMS.txt` и автоматическое снятие пинов перед перезапуском.
+
+---
+
 ## Установка
 
-Скачайте DMG из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases), откройте его и перенесите **AG unlock.app** в «Программы». Релиз 2.0.0 — 100% нативное Swift-приложение для **Apple Silicon, macOS 13+** (без Python и PyInstaller внутри `.app`).
+### macOS (Apple Silicon, macOS 13+)
 
-> **Для Windows 10/11 (x64):** нативный клиент `AGUnlock.App.exe` (WPF / .NET 8) и инструкция по сборке и запуску находятся в [windows/README.md](windows/README.md).
+1. Скачайте `AG-unlock-<версия>-macos-arm64.dmg` из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases).
+2. Откройте образ и перенесите **AG unlock.app** в «Программы».
+3. Приложение подписано локально (без Apple Developer ID). При первом запуске macOS может заблокировать открытие: разрешите его в «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть».
 
-Приложение подписано локально, без Apple Developer ID и нотариализации. macOS может заблокировать первое открытие: разрешите его в «Системные настройки → Конфиденциальность и безопасность → Всё равно открыть», если доверяете скачанному релизу.
+### Windows 10/11 (x64)
 
-## Использование
+1. Скачайте `AG-unlock-windows-x64.zip` из [Releases](https://github.com/Serufim/antigravity_dns_patcher/releases).
+2. Распакуйте архив в любую папку — `AGUnlock.App.exe` и `AGUnlock.HostsHelper.exe` должны лежать **рядом в одной папке**.
+3. Запустите `AGUnlock.App.exe`. При предупреждении SmartScreen нажмите **«Подробнее» → «Выполнить в любом случае»** (хеши можно сверить по `SHA256SUMS.txt`). Подробнее — в [windows/README.md](windows/README.md).
+
+---
+
+## Как пользоваться
 
 1. При необходимости добавьте свой **DoH URL** (`https://сервер/путь/ключ`). DoT-имена не поддерживаются.
-2. Нажмите «Проверить» напротив источника или **«Проверить все»** — проверяются DNS, TLS, API и маршрут, без записи в hosts (отображается задержка или причина отказа).
+2. Нажмите **«Проверить»** напротив источника или **«Проверить все»** — проверяются DNS, TLS, API и маршрут без записи в `hosts`.
 3. Нажмите **«Обновить DNS из сети»**, чтобы подтянуть свежий список публичных DoH (`providers.json` и отфильтрованных кандидатов из `RussiaFancyLists`), не затрагивая ваши личные URL.
-4. Выберите источник или автоматический поиск, нажмите «Включить» и подтвердите системный запрос macOS (или включите режим без пароля, см. ниже).
-5. Дождитесь применения плана, перезапустите Antigravity и отправьте запрос модели.
-6. **«Выключить / восстановить DNS»** мгновенно прерывает активный поиск/наблюдение, снимает пины и отменяет сеанс. При обычном закрытии окна приложение также выполняет восстановление.
-7. Приложение автоматически проверяет новые релизы на GitHub (и по кнопке **«Проверить обновления»**), проверяет SHA-256 и позволяет обновиться в один клик.
+4. Выберите источник или «Автоматически — все DNS», нажмите **«Включить»** и подтвердите системный запрос (или включите режим без пароля / UAC).
+5. Дождитесь применения плана, перезапустите Antigravity (если клиент был открыт) и отправьте запрос модели.
+6. **«Выключить / восстановить DNS»** (или закрытие окна) останавливает наблюдение и снимает пины из `hosts`.
 
-Успешная проверка API не гарантирует доступность генерации для аккаунта. Ключи DNS приложение не продлевает. После аварийного завершения откройте приложение и выполните восстановление.
+> **Важно:** успешная проверка API не гарантирует доступность генерации для конкретного аккаунта, а ключи сторонних DNS приложение не продлевает. После аварийного завершения откройте приложение и нажмите «Выключить / восстановить DNS».
 
-Встроенные источники: Zapret DNS (обновлён под Cloudflare bootstrap), Dagami (основной и запасной), GeoHide RU/EU/US, Malw, Bezmezhau, DNS-AI. Их доступность зависит от сети. Все кандидаты проходят проверки перед применением. Приложение не меняет бинарники Antigravity, подпись приложения, маршруты и настройки VPN, не читает OAuth-токены и не отправляет платные запросы генерации.
+---
 
-Личные DNS в релиз не включены. В установленном приложении список хранится в `~/Library/Application Support/AG unlock/antigravity_dns.txt`, а синхронизированные из сети публичные DNS — отдельно в `~/Library/Application Support/AG unlock/synced_dns.json`. Журнал содержит адреса DNS: не публикуйте его, если URL содержит персональный ключ.
+## Обновление приложения
 
-## Режим без постоянного ввода пароля (опционально)
+- При запуске и каждые 8 часов приложение само проверяет свежие релизы на GitHub (также доступна кнопка **«Проверить обновления»**).
+- Если вышла новая версия, вверху появляется синий баннер **«Доступна версия vX.Y.Z»** с кнопками **«Что нового»** и **«Обновить сейчас»**.
+- Перед установкой обновления приложение само снимает активные пины из `hosts`, проверяет контрольную сумму `SHA256SUMS.txt` и перезапускается уже в новой версии.
 
-По умолчанию macOS запрашивает пароль администратора для записи `/etc/hosts`. В верхней панели приложения есть кнопка **«Настроить без пароля (1 раз)»** (либо можно настроить вручную одной командой через **«Скопировать sudo»**):
+---
 
-```sh
-sudo "/Applications/AG unlock.app/Contents/Resources/ag-unlock-hosts" install-self "$USER"
-```
+## Режим без постоянного пароля / UAC (опционально)
 
-- Устанавливается минимальный нативный помощник `/Library/PrivilegedHelperTools/local.antigravity.dns.hosts` (`root:wheel`, `0755`) и правило `/etc/sudoers.d/ag-unlock` (`0440`, проверяемое через `visudo -cf`), разрешающее `NOPASSWD` **только** для этого бинарника.
-- Помощник жёстко ограничен: он умеет редактировать **только** блок `AG_UNLOCKER_HOSTS_BEGIN/END` в `/etc/hosts`, **только** для 3 доменов Antigravity и публичных IPv4-адресов, с сохранением чужих строк, прав, бэкапа и общей блокировки `.ag-v3.lock` (совместимой с `gemini_unlocker`).
-- Остальной движок (DoH-запросы, TLS/API-пробы, наблюдение за логами) работает внутри `.app` от обычного пользователя. CLI (`bash ag_unlocker_mac.sh watch` / `recover`) также автоматически использует этого помощника, когда он установлен.
-- Кнопка **«Отключить режим без пароля»** в любой момент полностью удаляет и бинарник помощника, и правило `/etc/sudoers.d/ag-unlock`.
+- **macOS:** кнопка **«Настроить без пароля (1 раз)»** (или команда через **«Скопировать sudo»**):
+  ```sh
+  sudo "/Applications/AG unlock.app/Contents/Resources/ag-unlock-hosts" install-self "$USER"
+  ```
+  Устанавливает узкий помощник `/Library/PrivilegedHelperTools/local.antigravity.dns.hosts` и правило `/etc/sudoers.d/ag-unlock` (`0440`, проверяется через `visudo -cf`), разрешающее `NOPASSWD` только для него. Отключается кнопкой **«Отключить режим без пароля»**.
+- **Windows:** кнопка **«Настроить без UAC (1 раз)»** копирует `AGUnlock.HostsHelper.exe` в `%ProgramFiles%\AG unlock\` и регистрирует службу `AGUnlockHostsService` (Named Pipe с ACL только для `SYSTEM`, `Administrators` и вашего SID). Отключается кнопкой **«Отключить режим без UAC»**.
 
-## Обновление публичных DNS и проверка RussiaFancyLists (23.11.2026)
+Оба помощника умеют редактировать **только** блок `AG_UNLOCKER_HOSTS_BEGIN/END` в `hosts` и **только** для доменов Antigravity с публичными IPv4-адресами, сохраняя чужие строки, права, бэкап и общую блокировку `.ag-v3.lock`.
 
-Изучен репозиторий [Noktomezo/RussiaFancyLists](https://github.com/Noktomezo/RussiaFancyLists):
+---
 
-- Их готовые `lists/hosts/smart.hosts`, `combined.hosts` и публичный DoH `https://ys39tfku2v.cloudflare-gateway.com/dns-query` **не подходят** для Antigravity Desktop (`daily-cloudcode-pa.googleapis.com` отсутствует в списках и резолвится в обычный IP Google `172.217.112.4`; проксируется только `generativelanguage.googleapis.com` и веб-домены Gemini).
-- Их реестр публичных Smart DNS ([`src/russiafancylists/config/providers.json`](https://github.com/Noktomezo/RussiaFancyLists/blob/main/src/russiafancylists/config/providers.json)) используется как дополнительный источник при нажатии **«Обновить DNS из сети»** (или `python3 ag_dns.py sync`). При синхронизации каждый кандидат проверяется на реальную подмену `daily-cloudcode-pa.googleapis.com`: провайдеры, отдающие только обычные Google IP (`comss`, `xbox-dns`, `dns.commonnet.work`), отфильтровываются автоматически.
-- Замер 23.11.2026 (direct `en0`, без VPN): `dns.zapret.moe` прошёл DNS + TLS/API напрямую (`185.4.64.180`); `dns.dagami.ru`, `dns.malw.link`, `dns.geohide.ru` (на `37.230.192.51`) и `dns.bezmezhau.com` вернули прокси-адреса или таймаут прокси напрямую; `dns.wlrus.cfd` отклоняется проверкой TLS-сертификата (`curl exit 60`); `dns.dns-ai.ru` и `test-dns.dagami.ru` на момент проверки не отвечали.
+## Источники DNS и RussiaFancyLists
+
+- Встроенные источники: Zapret DNS, Dagami (основной и запасной), GeoHide RU/EU/US, ImMALWARE, Bezmezhau, DNS-AI. Приложение не меняет бинарники Antigravity, подпись, системные маршруты и настройки VPN, не читает OAuth-токены.
+- При нажатии **«Обновить DNS из сети»** (или `python3 ag_dns.py sync`) дополнительно подтягивается реестр [`RussiaFancyLists/providers.json`](https://github.com/Noktomezo/RussiaFancyLists/blob/main/src/russiafancylists/config/providers.json): провайдеры, отдающие только обычные Google IP (`comss`, `xbox-dns` и т.п.), отфильтровываются автоматически.
+- Личные DNS хранятся локально и в релиз не включаются:
+  - macOS: `~/Library/Application Support/AG unlock/` (`antigravity_dns.txt`, `synced_dns.json`)
+  - Windows: `%APPDATA%\AG unlock\` (`antigravity_dns.txt`, `synced_dns.json`)
+
+---
 
 ## CLI и разработка
 
-Нужны macOS и Python 3.10+. Скопируйте `antigravity_dns.example.txt` в `antigravity_dns.txt`, добавьте свои DoH URL.
+- **macOS CLI** (нужны macOS и Python 3.10+, скопируйте `antigravity_dns.example.txt` в `antigravity_dns.txt`):
+  ```sh
+  bash ag_unlocker_mac.sh plan --path auto
+  bash ag_unlocker_mac.sh watch --path auto
+  bash ag_unlocker_mac.sh recover
+  python3 ag_dns.py sync
+  python3 -m unittest discover -s tests -v
+  ```
+- **Сборка macOS GUI из исходников** (`swiftc`):
+  - dev-сборка: `bash gui/build.sh`
+  - релизный DMG (`dist/`): `bash gui/release.sh`
+- **Сборка Windows GUI из исходников** (.NET 8 SDK на Windows):
+  ```powershell
+  dotnet restore windows/AGUnlock.sln
+  dotnet build windows/AGUnlock.sln -c Release
+  dotnet test windows/AGUnlock.sln -c Release
+  ```
+- Релизы `AG-unlock-windows-x64.zip` и `AG-unlock-<версия>-macos-arm64.dmg` автоматически собираются в GitHub Actions ([.github/workflows/windows-build.yml](.github/workflows/windows-build.yml)).
 
-```sh
-bash ag_unlocker_mac.sh plan --path auto
-bash ag_unlocker_mac.sh watch --path auto
-bash ag_unlocker_mac.sh recover
-python3 ag_dns.py sync
-python3 -m unittest discover -s tests -v
-```
-
-CLI изменяет только управляемый блок Antigravity в hosts, сохраняет чужие строки, метаданные и резервную копию. Сеансы и отмена защищены блокировками. `--provider` выбирает отдельный URL или имя сервера. После изменения списка перезапустите watch. Не запускайте одновременно GUI и CLI watch.
-
-Для GUI и DMG из исходников нужны только Swift Command Line Tools (`swiftc`):
-- dev-сборка: `bash gui/build.sh`
-- релизный DMG (`dist/`): `bash gui/release.sh`
-
-Исходники: `gui/App.swift` — интерфейс SwiftUI, `gui/DNSWire.swift` и `gui/Engine.swift` — нативный DNS-движок, диагностика и синхронизация, `gui/HostsHelper.swift` — помощник записи `/etc/hosts`, `ag_dns.py` — CLI DNS-движок, `providers.json` — курируемый список публичных DoH. Личные конфиги, кэш синхронизации, журналы и сборочные файлы исключены из Git.
+---
 
 ## Нужен ли бинарный патч?
 
-Кнопка «Диагностика Antigravity» показывает установленную версию и маркеры прежнего патча, не меняя файлы. «Открыть Antigravity» запускает приложение после включения DNS; уже открытое приложение эта кнопка не перезапускает.
-
-Изучен [Asalio123/antigravity-unlocker](https://github.com/Asalio123/antigravity-unlocker): он заменяет строку `ineligible` в Language Server, у старой IDE также меняет JS авторизации и переподписывает bundle. Это отдельный от DNS механизм. Наличие строки в бинарнике не доказывает необходимость или совместимость патча. README автора описывает macOS-проверки Desktop до 2.19.1; для установленной при исследовании версии 2.33.0 подтверждения не найдено. Старая IDE 2.1.1 на проверенном Mac уже имела маркеры патча.
-
-Поэтому автоматическое патчирование и watchdog не добавлены. Серверный `User location is not supported` требует проверки выхода/DNS и нового запроса модели; переименование клиентского поля само по себе не подтверждает устранение отказа. Для расследования `ineligible` при входе нужна конкретная ошибка и проверка соответствующей версии. Исходники стороннего патчера не исполнялись и не включены в приложение.
+Кнопка **«Диагностика Antigravity»** показывает установленную версию и маркеры прежнего патча (`ineligible` / `inexigible`), не меняя файлы. Автопатч не выполняется: бинарники и подпись Antigravity остаются нетронутыми.
