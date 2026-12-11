@@ -8,6 +8,8 @@ let DESKTOP_DOMAINS = [
 
 let CURATED_FEED_URL = "https://raw.githubusercontent.com/Serufim/antigravity_dns_patcher/main/providers.json"
 let FANCY_FEED_URL = "https://raw.githubusercontent.com/Noktomezo/RussiaFancyLists/main/src/russiafancylists/config/providers.json"
+let RELEASES_API_URL = "https://api.github.com/repos/Serufim/antigravity_dns_patcher/releases?per_page=10"
+let APP_VERSION = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "2.1.0"
 let SYSTEM_HELPER_PATH = "/Library/PrivilegedHelperTools/local.antigravity.dns.hosts"
 let EXPECTED_HELPER_VERSION = "1"
 
@@ -1120,4 +1122,112 @@ struct HostsClient: Sendable {
         let cmd = ([src.path] + args).map(posixQuote).joined(separator: " ")
         return try await runElevatedCommand(cmd)
     }
+}
+
+// MARK: - GitHub Release Updater Network & Applier
+
+func checkLatestMacRelease() async throws -> UpdateInfo? {
+    guard let url = URL(string: RELEASES_API_URL) else { return nil }
+    var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8.0)
+    req.setValue("AG-unlock/\(APP_VERSION)", forHTTPHeaderField: "User-Agent")
+    req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    let (data, resp) = try await URLSession.shared.data(for: req)
+    if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
+        throw EngineError.failure("GitHub API вернул HTTP \(http.statusCode)")
+    }
+    return selectMacRelease(from: data, currentVersion: APP_VERSION)
+}
+
+enum MacUpdateOutcome: Sendable {
+    case restarting
+    case openedDmgInFinder(URL)
+}
+
+func downloadAndApplyMacUpdate(_ info: UpdateInfo) async throws -> MacUpdateOutcome {
+    guard isAllowedReleaseDownloadURL(info.assetDownloadURL),
+          let dmgURL = URL(string: info.assetDownloadURL) else {
+        throw EngineError.failure("Недопустимый URL обновления")
+    }
+
+    let workDir = FileManager.default.temporaryDirectory.appendingPathComponent("ag-unlock-update-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+    let localDmg = workDir.appendingPathComponent(info.assetName)
+
+    var dmgReq = URLRequest(url: dmgURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 180.0)
+    dmgReq.setValue("AG-unlock/\(APP_VERSION)", forHTTPHeaderField: "User-Agent")
+    let (dmgData, dmgResp) = try await URLSession.shared.data(for: dmgReq)
+    if let http = dmgResp as? HTTPURLResponse, http.statusCode != 200 {
+        throw EngineError.failure("Не удалось скачать обновление (HTTP \(http.statusCode))")
+    }
+    try dmgData.write(to: localDmg, options: .atomic)
+
+    if let sumsStr = info.checksumsURL, isAllowedReleaseDownloadURL(sumsStr), let sumsURL = URL(string: sumsStr) {
+        var sumsReq = URLRequest(url: sumsURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15.0)
+        sumsReq.setValue("AG-unlock/\(APP_VERSION)", forHTTPHeaderField: "User-Agent")
+        let (sumsData, sumsResp) = try await URLSession.shared.data(for: sumsReq)
+        if let http = sumsResp as? HTTPURLResponse, http.statusCode == 200 {
+            let sumsText = String(decoding: sumsData, as: UTF8.self)
+            if !verifySHA256(fileURL: localDmg, assetName: info.assetName, checksumsText: sumsText) {
+                try? FileManager.default.removeItem(at: workDir)
+                throw EngineError.failure("Контрольная сумма SHA-256 обновления не совпала")
+            }
+        }
+    }
+
+    let mountDir = workDir.appendingPathComponent("mnt")
+    try FileManager.default.createDirectory(at: mountDir, withIntermediateDirectories: true)
+    let (attachCode, _, attachErr) = try await runProcess(
+        "/usr/bin/hdiutil",
+        ["attach", "-nobrowse", "-readonly", "-mountpoint", mountDir.path, localDmg.path],
+        timeout: 30.0,
+        cancelable: false
+    )
+    if attachCode != 0 {
+        let msg = String(decoding: attachErr, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        throw EngineError.failure(msg.isEmpty ? "Не удалось смонтировать образ обновления" : msg)
+    }
+
+    let newApp = mountDir.appendingPathComponent("AG unlock.app")
+    guard FileManager.default.fileExists(atPath: newApp.path) else {
+        _ = try? await runProcess("/usr/bin/hdiutil", ["detach", mountDir.path, "-quiet"], timeout: 10.0, cancelable: false)
+        throw EngineError.failure("В образе обновления не найден AG unlock.app")
+    }
+
+    let targetApp = Bundle.main.bundleURL
+    let parentDir = targetApp.deletingLastPathComponent()
+    let canReplaceInPlace = targetApp.pathExtension == "app" &&
+        FileManager.default.isWritableFile(atPath: parentDir.path) &&
+        FileManager.default.isWritableFile(atPath: targetApp.path)
+
+    if !canReplaceInPlace {
+        return .openedDmgInFinder(localDmg)
+    }
+
+    let pid = ProcessInfo.processInfo.processIdentifier
+    let scriptURL = workDir.appendingPathComponent("apply_update.sh")
+    let script = """
+    #!/bin/sh
+    PID=\(pid)
+    I=0
+    while kill -0 "$PID" 2>/dev/null && [ "$I" -lt 60 ]; do
+        sleep 0.25
+        I=$((I + 1))
+    done
+    rm -rf \(posixQuote(targetApp.path))
+    /usr/bin/ditto \(posixQuote(newApp.path)) \(posixQuote(targetApp.path))
+    /usr/bin/hdiutil detach \(posixQuote(mountDir.path)) -quiet || true
+    /usr/bin/open -a \(posixQuote(targetApp.path))
+    rm -rf \(posixQuote(workDir.path))
+    """
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    _ = chmod(scriptURL.path, 0o700)
+
+    let launcher = Process()
+    launcher.executableURL = URL(fileURLWithPath: "/bin/sh")
+    launcher.arguments = [scriptURL.path]
+    launcher.standardOutput = FileHandle.nullDevice
+    launcher.standardError = FileHandle.nullDevice
+    try launcher.run()
+
+    return .restarting
 }

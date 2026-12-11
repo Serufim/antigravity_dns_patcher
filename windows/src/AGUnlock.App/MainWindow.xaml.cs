@@ -25,6 +25,12 @@ public partial class MainWindow : Window
             MessageBox.Show(this, msg, "Antigravity DNS", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
 
+        _vm.UpdateReadyToRestart += () =>
+        {
+            _allowClose = true;
+            Close();
+        };
+
         Closing += OnWindowClosing;
     }
 

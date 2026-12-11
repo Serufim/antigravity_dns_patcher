@@ -26,9 +26,16 @@ final class Model: ObservableObject {
     @Published var helperBundled = false
     @Published var helperBusy = false
     @Published var copiedSudo = false
+    @Published var availableUpdate: UpdateInfo?
+    @Published var checkingUpdate = false
+    @Published var updatingApp = false
+    @Published var updateStatus = ""
+    @Published var modelHealthText = ""
+    @Published var modelHealthIsOk = false
 
     private let store = ProviderStore()
     private var timer: Timer?
+    private var updateTimer: Timer?
     private var watchTask: Task<Void, Never>?
 
     init() {
@@ -40,10 +47,20 @@ final class Model: ObservableObject {
                 self?.pollHosts()
             }
         }
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 8 * 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                await self?.checkForUpdates(manual: false)
+            }
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await self?.checkForUpdates(manual: false)
+        }
     }
 
     deinit {
         timer?.invalidate()
+        updateTimer?.invalidate()
         watchTask?.cancel()
     }
 
@@ -265,6 +282,8 @@ final class Model: ObservableObject {
         active = true
         error = ""
         log = ""
+        modelHealthText = ""
+        modelHealthIsOk = false
         message = helperReady ? "Запуск и поиск доступного DNS…" : "Запуск — подтверди запрос macOS"
 
         let task = Task { @MainActor in
@@ -318,12 +337,18 @@ final class Model: ObservableObject {
                         if !currentPins.isEmpty {
                             let logEvents = regionMonitor.poll()
                             if logEvents.modelAnswered {
+                                self.modelHealthText = "✓ Модель ответила (генерация работает)"
+                                self.modelHealthIsOk = true
                                 self.appendLog("✓ Модель ответила (генерация работает).")
                             }
                             if logEvents.modelOverloaded503 {
+                                self.modelHealthText = "⚠ Модель перегружена (503) — смени модель в чате"
+                                self.modelHealthIsOk = false
                                 self.appendLog("Запрос дошёл до Google, но модель перегружена (503) — попробуй выбрать другую модель.")
                             }
                             if logEvents.quotaExhausted429 {
+                                self.modelHealthText = "⚠ Квота аккаунта исчерпана (429)"
+                                self.modelHealthIsOk = false
                                 self.appendLog("Запрос дошёл до Google, но исчерпана квота аккаунта (429).")
                             }
                             if (logEvents.regionBlocked || logEvents.proxyDropped),
@@ -455,8 +480,67 @@ final class Model: ObservableObject {
             }
             self.stopping = false
             self.active = false
+            self.modelHealthText = ""
             self.pollHosts()
             done?(true)
+        }
+    }
+
+    func checkForUpdates(manual: Bool) async {
+        guard !checkingUpdate, !updatingApp else { return }
+        checkingUpdate = true
+        if manual { updateStatus = "Проверяем релизы на GitHub…" }
+        defer { checkingUpdate = false }
+        do {
+            let info = try await checkLatestMacRelease()
+            availableUpdate = info
+            if info != nil {
+                updateStatus = ""
+            } else if manual {
+                updateStatus = "Установлена актуальная версия (v\(APP_VERSION))."
+            }
+        } catch {
+            if manual {
+                updateStatus = ""
+                self.error = "Не удалось проверить обновления: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func openReleasePage() {
+        guard let urlStr = availableUpdate?.releaseURL, let url = URL(string: urlStr) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func applyUpdate() {
+        guard let info = availableUpdate, !updatingApp else { return }
+        updatingApp = true
+        Task { @MainActor in
+            if active || !pins.isEmpty {
+                let ok = await withCheckedContinuation { cont in
+                    stop { cont.resume(returning: $0) }
+                }
+                if !ok {
+                    updatingApp = false
+                    return
+                }
+            }
+            updateStatus = "Скачиваем и проверяем SHA-256 v\(info.version)…"
+            do {
+                let outcome = try await downloadAndApplyMacUpdate(info)
+                switch outcome {
+                case .restarting:
+                    NSApp.terminate(nil)
+                case .openedDmgInFinder(let dmgURL):
+                    updateStatus = "DMG проверен (SHA-256 OK). Перенеси AG unlock.app в «Программы»."
+                    NSWorkspace.shared.activateFileViewerSelecting([dmgURL])
+                    updatingApp = false
+                }
+            } catch {
+                updateStatus = ""
+                self.error = "Ошибка обновления: \(error.localizedDescription)"
+                updatingApp = false
+            }
         }
     }
 
@@ -492,15 +576,50 @@ struct AGApp: App {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("AG unlock").font(.title.bold())
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("AG unlock").font(.title.bold())
+                            Text("v\(APP_VERSION)").font(.caption).foregroundStyle(.secondary)
+                        }
                         Text(model.message).foregroundStyle(.secondary).textSelection(.enabled)
+                        if !model.modelHealthText.isEmpty {
+                            Text(model.modelHealthText)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(model.modelHealthIsOk ? .green : .orange)
+                        }
+                        if !model.updateStatus.isEmpty {
+                            Text(model.updateStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
+                    Button(model.checkingUpdate ? "Проверяем…" : "Проверить обновления") {
+                        Task { await model.checkForUpdates(manual: true) }
+                    }
+                    .disabled(model.checkingUpdate || model.updatingApp)
                     Button("Включить") { model.start() }
                         .disabled(model.active || model.stopping)
                         .keyboardShortcut(.return)
                     Button("Выключить / восстановить DNS") { model.stop() }
                         .disabled(model.stopping || (!model.active && model.pins.isEmpty))
+                }
+
+                if let upd = model.availableUpdate {
+                    HStack(spacing: 8) {
+                        Label("Доступна версия v\(upd.version)", systemImage: "arrow.down.circle.fill")
+                            .foregroundStyle(.blue)
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                        Button("Что нового") { model.openReleasePage() }
+                            .controlSize(.small)
+                        Button(model.updatingApp ? "Обновление…" : "Обновить сейчас") { model.applyUpdate() }
+                            .controlSize(.small)
+                            .disabled(model.updatingApp || model.stopping)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.blue.opacity(0.08))
+                    .cornerRadius(6)
                 }
 
                 HStack(spacing: 8) {

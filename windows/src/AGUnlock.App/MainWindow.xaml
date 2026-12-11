@@ -15,6 +15,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -22,29 +23,56 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
+        <Grid Grid.Row="0" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock Text="AG unlock" FontSize="22" FontWeight="Bold" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="AG unlock" FontSize="22" FontWeight="Bold" />
+                    <TextBlock Text="{Binding AppVersionDisplay}" FontSize="12" Foreground="#6B7280" VerticalAlignment="Bottom" Margin="8,0,0,3" />
+                </StackPanel>
                 <TextBox Text="{Binding Message, Mode=OneWay}"
                          IsReadOnly="True"
                          BorderThickness="0"
                          Background="Transparent"
                          Foreground="#555555"
                          Margin="0,3,0,0" />
+                <TextBlock Text="{Binding ModelHealthText}"
+                           Visibility="{Binding IsModelHealthOk, Converter={StaticResource BoolToVis}}"
+                           Foreground="#15803D"
+                           FontWeight="SemiBold"
+                           FontSize="12"
+                           Margin="0,3,0,0" />
+                <TextBlock Text="{Binding ModelHealthText}"
+                           Visibility="{Binding IsModelHealthWarn, Converter={StaticResource BoolToVis}}"
+                           Foreground="#C2410C"
+                           FontWeight="SemiBold"
+                           FontSize="12"
+                           Margin="0,3,0,0" />
+                <TextBlock Text="{Binding UpdateCheckStatus}"
+                           Visibility="{Binding HasUpdateCheckStatus, Converter={StaticResource BoolToVis}}"
+                           Foreground="#555555"
+                           FontSize="12"
+                           Margin="0,2,0,0" />
             </StackPanel>
             <Button Grid.Column="1"
+                    Content="{Binding CheckUpdatesButtonText}"
+                    Padding="10,6"
+                    Margin="8,0,0,0"
+                    VerticalAlignment="Center"
+                    Command="{Binding CheckUpdatesCommand}" />
+            <Button Grid.Column="2"
                     Content="Включить"
                     Padding="14,6"
                     Margin="8,0,0,0"
                     VerticalAlignment="Center"
                     IsDefault="True"
                     Command="{Binding StartCommand}" />
-            <Button Grid.Column="2"
+            <Button Grid.Column="3"
                     Content="Выключить / восстановить DNS"
                     Padding="14,6"
                     Margin="8,0,0,0"
@@ -52,8 +80,42 @@
                     Command="{Binding StopCommand}" />
         </Grid>
 
+        <!-- Update Banner -->
+        <Border Grid.Row="1"
+                Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                Background="#EFF6FF"
+                BorderBrush="#BFDBFE"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="10,6"
+                Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding UpdateBannerText}"
+                           Foreground="#1D4ED8"
+                           FontWeight="SemiBold"
+                           FontSize="12"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1"
+                        Content="Что нового"
+                        Padding="10,4"
+                        FontSize="12"
+                        Margin="0,0,8,0"
+                        Command="{Binding OpenReleaseNotesCommand}" />
+                <Button Grid.Column="2"
+                        Content="{Binding ApplyUpdateButtonText}"
+                        Padding="10,4"
+                        FontSize="12"
+                        Command="{Binding ApplyUpdateCommand}" />
+            </Grid>
+        </Border>
+
         <!-- No-UAC Service Banner -->
-        <Border Grid.Row="1" Background="#F3F4F6" CornerRadius="6" Padding="10,6" Margin="0,0,0,12">
+        <Border Grid.Row="2" Background="#F3F4F6" CornerRadius="6" Padding="10,6" Margin="0,0,0,12">
             <Grid>
                 <!-- Active -->
                 <Grid Visibility="{Binding HelperReady, Converter={StaticResource BoolToVis}}">
@@ -123,7 +185,7 @@
         </Border>
 
         <!-- Action Bar -->
-        <Grid Grid.Row="2" Margin="0,0,0,10">
+        <Grid Grid.Row="3" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -138,7 +200,7 @@
         </Grid>
 
         <!-- Sync Summary -->
-        <TextBox Grid.Row="3"
+        <TextBox Grid.Row="4"
                  Text="{Binding SyncSummary, Mode=OneWay}"
                  Visibility="{Binding HasSyncSummary, Converter={StaticResource BoolToVis}}"
                  IsReadOnly="True"
@@ -149,7 +211,7 @@
                  Margin="0,0,0,10" />
 
         <!-- Provider Selector -->
-        <Grid Grid.Row="4" Margin="0,0,0,10">
+        <Grid Grid.Row="5" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -165,7 +227,7 @@
         </Grid>
 
         <!-- Custom DoH Input -->
-        <Grid Grid.Row="5" Margin="0,0,0,10">
+        <Grid Grid.Row="6" Margin="0,0,0,10">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -181,7 +243,7 @@
         </Grid>
 
         <!-- Provider List -->
-        <ListView Grid.Row="6"
+        <ListView Grid.Row="7"
                   ItemsSource="{Binding Sources}"
                   HorizontalContentAlignment="Stretch"
                   Margin="0,0,0,8">
@@ -224,16 +286,16 @@
             </ListView.ItemTemplate>
         </ListView>
 
-        <TextBlock Grid.Row="7"
+        <TextBlock Grid.Row="8"
                    Text="Проверка не меняет систему. Доступность API не гарантирует ответ модели с аккаунтом."
                    Foreground="#555555"
                    FontSize="12"
                    Margin="0,0,0,10" />
 
-        <TextBlock Grid.Row="8" Text="Журнал сеанса" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <TextBlock Grid.Row="9" Text="Журнал сеанса" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,6" />
 
         <TextBox x:Name="LogTextBox"
-                 Grid.Row="9"
+                 Grid.Row="10"
                  Text="{Binding DisplayLog, Mode=OneWay}"
                  IsReadOnly="True"
                  TextWrapping="Wrap"

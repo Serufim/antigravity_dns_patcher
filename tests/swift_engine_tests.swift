@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 func assertTrue(_ cond: Bool, _ msg: String) {
     if !cond {
@@ -131,6 +132,41 @@ enum SwiftEngineTestMain {
         try! Data("xxxineligibleyyy".utf8).write(to: appContents.appendingPathComponent("Resources/bin/language_server"))
         let unpatchedReport = inspectAntigravityInstallation(applicationsDir: appsDir)
         assertTrue(unpatchedReport.contains("Antigravity.app: 2.33.0 — маркеров патча нет."), "unpatched report: \(unpatchedReport)")
+
+        // 5. GitHub Release Updater Core
+        assertTrue(isNewerVersion("v2.1.0", than: "2.0.1"), "v2.1.0 > 2.0.1")
+        assertTrue(!isNewerVersion("v2.0.1", than: "2.0.1"), "v2.0.1 == 2.0.1")
+        assertTrue(isNewerVersion("mac-v2.2.0", than: "2.1.0"), "mac-v2.2.0 > 2.1.0")
+
+        let relJSON = """
+        [
+          {
+            "tag_name": "v9.9.9",
+            "draft": true,
+            "prerelease": false,
+            "assets": [{ "name": "AG-unlock-9.9.9-macos-arm64.dmg", "browser_download_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/download/v9.9.9/AG-unlock-9.9.9-macos-arm64.dmg" }]
+          },
+          {
+            "tag_name": "v2.1.0",
+            "draft": false,
+            "prerelease": false,
+            "html_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/tag/v2.1.0",
+            "assets": [
+              { "name": "AG-unlock-2.1.0-macos-arm64.dmg", "browser_download_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/download/v2.1.0/AG-unlock-2.1.0-macos-arm64.dmg" },
+              { "name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/Serufim/antigravity_dns_patcher/releases/download/v2.1.0/SHA256SUMS.txt" }
+            ]
+          }
+        ]
+        """
+        let selected = selectMacRelease(from: Data(relJSON.utf8), currentVersion: "2.0.0")
+        assertTrue(selected?.version == "2.1.0", "selected mac release 2.1.0")
+        assertTrue(selected?.checksumsURL != nil, "checksums url present")
+
+        let dmgFile = tmpDir.appendingPathComponent("AG-unlock-2.1.0-macos-arm64.dmg")
+        try! Data("dmg-payload".utf8).write(to: dmgFile)
+        let digest = SHA256.hash(data: Data("dmg-payload".utf8)).map { String(format: "%02x", $0) }.joined()
+        assertTrue(verifySHA256(fileURL: dmgFile, assetName: "AG-unlock-2.1.0-macos-arm64.dmg", checksumsText: "\(digest)  AG-unlock-2.1.0-macos-arm64.dmg\n"), "sha256 matches")
+        assertTrue(!verifySHA256(fileURL: dmgFile, assetName: "AG-unlock-2.1.0-macos-arm64.dmg", checksumsText: "\(String(repeating: "0", count: 64))  AG-unlock-2.1.0-macos-arm64.dmg\n"), "sha256 mismatch rejected")
 
         print("SWIFT_TESTS_OK")
     }

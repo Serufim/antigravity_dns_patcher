@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 struct DNSWireError: LocalizedError {
     let message: String
@@ -334,4 +335,122 @@ func inspectAntigravityInstallation(applicationsDir: URL = URL(fileURLWithPath: 
         "Автопатч не выполняется. Файлы Antigravity и подпись не изменены.",
     ]
     return lines.joined(separator: "\n")
+}
+
+// MARK: - GitHub Release Updater Core
+
+struct UpdateInfo: Equatable, Sendable {
+    let version: String
+    let tagName: String
+    let releaseURL: String
+    let assetName: String
+    let assetDownloadURL: String
+    let checksumsURL: String?
+}
+
+let ALLOWED_RELEASE_DOWNLOAD_PREFIX = "https://github.com/Serufim/antigravity_dns_patcher/releases/download/"
+
+func parseSemVer(_ raw: String) -> (Int, Int, Int)? {
+    var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    for prefix in ["mac-v", "win-v", "v", "V"] {
+        if s.hasPrefix(prefix) {
+            s = String(s.dropFirst(prefix.count))
+            break
+        }
+    }
+    if let cut = s.firstIndex(where: { $0 == "-" || $0 == "+" }) {
+        s = String(s[..<cut])
+    }
+    let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+    guard (2...4).contains(parts.count),
+          let major = Int(parts[0]), major >= 0,
+          let minor = Int(parts[1]), minor >= 0 else {
+        return nil
+    }
+    var patch = 0
+    if parts.count >= 3 {
+        guard let p = Int(parts[2]), p >= 0 else { return nil }
+        patch = p
+    }
+    return (major, minor, patch)
+}
+
+func isNewerVersion(_ candidate: String, than current: String) -> Bool {
+    guard let c = parseSemVer(candidate), let cur = parseSemVer(current) else {
+        return false
+    }
+    if c.0 != cur.0 { return c.0 > cur.0 }
+    if c.1 != cur.1 { return c.1 > cur.1 }
+    return c.2 > cur.2
+}
+
+func isAllowedReleaseDownloadURL(_ url: String) -> Bool {
+    url.lowercased().hasPrefix(ALLOWED_RELEASE_DOWNLOAD_PREFIX.lowercased())
+}
+
+func selectMacRelease(from data: Data, currentVersion: String) -> UpdateInfo? {
+    guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+        return nil
+    }
+    for rel in list {
+        if (rel["draft"] as? Bool) == true { continue }
+        if (rel["prerelease"] as? Bool) == true { continue }
+        guard let tag = rel["tag_name"] as? String,
+              let parsed = parseSemVer(tag),
+              isNewerVersion(tag, than: currentVersion),
+              let assets = rel["assets"] as? [[String: Any]] else {
+            continue
+        }
+        var dmgName: String?
+        var dmgURL: String?
+        var checksumsURL: String?
+        for asset in assets {
+            guard let name = asset["name"] as? String,
+                  let dl = asset["browser_download_url"] as? String,
+                  isAllowedReleaseDownloadURL(dl) else {
+                continue
+            }
+            let lower = name.lowercased()
+            if lower.hasSuffix(".dmg") && (dmgURL == nil || lower.contains("macos-arm64")) {
+                dmgName = name
+                dmgURL = dl
+            } else if name.caseInsensitiveCompare("SHA256SUMS.txt") == .orderedSame {
+                checksumsURL = dl
+            }
+        }
+        guard let chosenName = dmgName, let chosenURL = dmgURL else {
+            continue
+        }
+        let htmlURL = (rel["html_url"] as? String) ?? "https://github.com/Serufim/antigravity_dns_patcher/releases/tag/\(tag)"
+        return UpdateInfo(
+            version: "\(parsed.0).\(parsed.1).\(parsed.2)",
+            tagName: tag,
+            releaseURL: htmlURL,
+            assetName: chosenName,
+            assetDownloadURL: chosenURL,
+            checksumsURL: checksumsURL
+        )
+    }
+    return nil
+}
+
+func verifySHA256(fileURL: URL, assetName: String, checksumsText: String) -> Bool {
+    guard let data = try? Data(contentsOf: fileURL), !checksumsText.isEmpty else {
+        return false
+    }
+    let digest = SHA256.hash(data: data)
+    let actualHex = digest.map { String(format: "%02x", $0) }.joined()
+    for rawLine in checksumsText.split(whereSeparator: \.isNewline) {
+        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        if line.isEmpty { continue }
+        let parts = line.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: { $0 == " " || $0 == "\t" })
+        guard parts.count == 2 else { continue }
+        let expected = String(parts[0]).lowercased()
+        var name = String(parts[1]).trimmingCharacters(in: .whitespaces)
+        if name.hasPrefix("*") { name.removeFirst() }
+        if name.caseInsensitiveCompare(assetName) == .orderedSame {
+            return actualHex == expected
+        }
+    }
+    return false
 }

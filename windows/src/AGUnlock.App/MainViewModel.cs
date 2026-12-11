@@ -72,6 +72,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private readonly IDirectHttpClient _http = new DirectHttpClient();
     private readonly INetworkProvider _network = new WindowsNetworkProvider();
     private readonly DispatcherTimer _pollTimer;
+    private readonly DispatcherTimer _updateTimer;
     private CancellationTokenSource? _watchCts;
     private Task? _watchTask;
 
@@ -81,6 +82,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _message = "Пины выключены";
     private string _error = string.Empty;
     private string _syncSummary = string.Empty;
+    private string _modelHealthText = string.Empty;
+    private string _modelHealthKind = string.Empty;
+    private UpdateInfo? _availableUpdate;
+    private bool _checkingUpdate;
+    private bool _updatingApp;
+    private string _updateCheckStatus = string.Empty;
     private bool _active;
     private bool _stopping;
     private bool _probingAll;
@@ -99,6 +106,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public event PropertyChangedEventHandler? PropertyChanged;
     public event Action<string>? DiagnosticsReady;
     public event Action<string>? ErrorRaised;
+    public event Action? UpdateReadyToRestart;
 
     public MainViewModel()
     {
@@ -114,6 +122,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         InstallServiceCommand = new RelayCommand(_ => _ = InstallServiceAsync(), _ => HelperBundled && !HelperBusy && !Active && !Stopping);
         UninstallServiceCommand = new RelayCommand(_ => _ = UninstallServiceAsync(), _ => !HelperBusy && !Active && !Stopping);
         CopyInstallCommand = new RelayCommand(_ => _ = CopyCommandAsync());
+        CheckUpdatesCommand = new RelayCommand(_ => _ = CheckUpdatesAsync(manual: true), _ => !CheckingUpdate && !UpdatingApp);
+        ApplyUpdateCommand = new RelayCommand(_ => _ = ApplyUpdateAsync(), _ => AvailableUpdate != null && !UpdatingApp && !Stopping);
+        OpenReleaseNotesCommand = new RelayCommand(_ => OpenReleaseNotes(), _ => AvailableUpdate != null);
 
         RefreshProviders();
         _ = RefreshHelperStatusAsync();
@@ -122,6 +133,12 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _pollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _pollTimer.Tick += (_, _) => PollHosts();
         _pollTimer.Start();
+
+        _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromHours(8) };
+        _updateTimer.Tick += (_, _) => _ = CheckUpdatesAsync(manual: false);
+        _updateTimer.Start();
+
+        _ = CheckUpdatesAfterStartupAsync();
     }
 
     public RelayCommand StartCommand { get; }
@@ -136,6 +153,74 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public RelayCommand InstallServiceCommand { get; }
     public RelayCommand UninstallServiceCommand { get; }
     public RelayCommand CopyInstallCommand { get; }
+    public RelayCommand CheckUpdatesCommand { get; }
+    public RelayCommand ApplyUpdateCommand { get; }
+    public RelayCommand OpenReleaseNotesCommand { get; }
+
+    public string AppVersionDisplay => $"v{AppUpdater.CurrentVersion}";
+
+    public UpdateInfo? AvailableUpdate
+    {
+        get => _availableUpdate;
+        private set
+        {
+            if (!Equals(_availableUpdate, value))
+            {
+                _availableUpdate = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(HasAvailableUpdate));
+                OnPropertyChanged(nameof(UpdateBannerText));
+                RaiseAllCommands();
+            }
+        }
+    }
+
+    public bool HasAvailableUpdate => _availableUpdate != null;
+    public string UpdateBannerText => _availableUpdate == null ? string.Empty : $"Доступна версия v{_availableUpdate.Version}";
+
+    public bool CheckingUpdate
+    {
+        get => _checkingUpdate;
+        private set { if (_checkingUpdate != value) { _checkingUpdate = value; OnPropertyChanged(); OnPropertyChanged(nameof(CheckUpdatesButtonText)); RaiseAllCommands(); } }
+    }
+
+    public string CheckUpdatesButtonText => CheckingUpdate ? "Проверяем…" : "Проверить обновления";
+
+    public bool UpdatingApp
+    {
+        get => _updatingApp;
+        private set { if (_updatingApp != value) { _updatingApp = value; OnPropertyChanged(); OnPropertyChanged(nameof(ApplyUpdateButtonText)); RaiseAllCommands(); } }
+    }
+
+    public string ApplyUpdateButtonText => UpdatingApp ? "Обновление…" : "Обновить сейчас";
+
+    public string UpdateCheckStatus
+    {
+        get => _updateCheckStatus;
+        private set { if (_updateCheckStatus != value) { _updateCheckStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasUpdateCheckStatus)); } }
+    }
+
+    public bool HasUpdateCheckStatus => !string.IsNullOrEmpty(_updateCheckStatus);
+
+    public string ModelHealthText
+    {
+        get => _modelHealthText;
+        private set { if (_modelHealthText != value) { _modelHealthText = value; OnPropertyChanged(); OnPropertyChanged(nameof(HasModelHealth)); } }
+    }
+
+    public bool HasModelHealth => !string.IsNullOrEmpty(_modelHealthText);
+    public bool IsModelHealthOk => _modelHealthKind == "ok";
+    public bool IsModelHealthWarn => _modelHealthKind == "warn";
+
+    private void SetModelHealth(string text, string kind)
+    {
+        _modelHealthKind = kind;
+        _modelHealthText = text;
+        OnPropertyChanged(nameof(ModelHealthText));
+        OnPropertyChanged(nameof(HasModelHealth));
+        OnPropertyChanged(nameof(IsModelHealthOk));
+        OnPropertyChanged(nameof(IsModelHealthWarn));
+    }
 
     public string SelectedProviderId
     {
@@ -267,6 +352,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         CheckOneCommand.RaiseCanExecuteChanged();
         InstallServiceCommand.RaiseCanExecuteChanged();
         UninstallServiceCommand.RaiseCanExecuteChanged();
+        CheckUpdatesCommand.RaiseCanExecuteChanged();
+        ApplyUpdateCommand.RaiseCanExecuteChanged();
+        OpenReleaseNotesCommand.RaiseCanExecuteChanged();
     }
 
     private void AppendLog(string text)
@@ -550,6 +638,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         Active = true;
         Log = string.Empty;
+        SetModelHealth(string.Empty, string.Empty);
         var st = await HostsClient.GetHelperStatusAsync().ConfigureAwait(true);
         var useService = st.Ready;
         HelperInstalled = st.Installed;
@@ -612,14 +701,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                         var logEvents = regionMonitor.Poll();
                         if (logEvents.ModelAnswered)
                         {
+                            SetModelHealth("✓ Модель ответила (генерация работает)", "ok");
                             AppendLog("✓ Модель ответила (генерация работает).");
                         }
                         if (logEvents.ModelOverloaded503)
                         {
+                            SetModelHealth("⚠ Модель перегружена (503) — смени модель в чате", "warn");
                             AppendLog("Запрос дошёл до Google, но модель перегружена (503) — попробуй выбрать другую модель.");
                         }
                         if (logEvents.QuotaExhausted429)
                         {
+                            SetModelHealth("⚠ Квота аккаунта исчерпана (429)", "warn");
                             AppendLog("Запрос дошёл до Google, но исчерпана квота аккаунта (429).");
                         }
                         if ((logEvents.RegionBlocked || logEvents.ProxyDropped) &&
@@ -799,8 +891,89 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 
         Stopping = false;
         Active = false;
+        SetModelHealth(string.Empty, string.Empty);
         PollHosts();
         return true;
+    }
+
+    private async Task CheckUpdatesAfterStartupAsync()
+    {
+        await Task.Delay(2000).ConfigureAwait(true);
+        await CheckUpdatesAsync(manual: false).ConfigureAwait(true);
+    }
+
+    public async Task CheckUpdatesAsync(bool manual)
+    {
+        if (CheckingUpdate || UpdatingApp) return;
+        CheckingUpdate = true;
+        if (manual) UpdateCheckStatus = "Проверяем релизы на GitHub…";
+        try
+        {
+            var info = await AppUpdater.CheckLatestReleaseAsync(AppUpdater.CurrentVersion).ConfigureAwait(true);
+            AvailableUpdate = info;
+            if (info != null)
+            {
+                UpdateCheckStatus = string.Empty;
+            }
+            else if (manual)
+            {
+                UpdateCheckStatus = $"Установлена актуальная версия ({AppVersionDisplay}).";
+            }
+        }
+        catch (Exception ex)
+        {
+            if (manual)
+            {
+                UpdateCheckStatus = string.Empty;
+                SetError($"Не удалось проверить обновления: {ex.Message}");
+            }
+        }
+        finally
+        {
+            CheckingUpdate = false;
+        }
+    }
+
+    private async Task ApplyUpdateAsync()
+    {
+        var info = AvailableUpdate;
+        if (info == null || UpdatingApp) return;
+        UpdatingApp = true;
+        try
+        {
+            if (Active || Pins.Count > 0)
+            {
+                var stopped = await StopAsync().ConfigureAwait(true);
+                if (!stopped)
+                {
+                    UpdatingApp = false;
+                    return;
+                }
+            }
+            UpdateCheckStatus = $"Скачиваем и проверяем SHA-256 v{info.Version}…";
+            await UpdateApplier.DownloadAndStageUpdateAsync(info).ConfigureAwait(true);
+            UpdateReadyToRestart?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            UpdateCheckStatus = string.Empty;
+            SetError($"Ошибка обновления: {ex.Message}");
+            UpdatingApp = false;
+        }
+    }
+
+    private void OpenReleaseNotes()
+    {
+        var url = AvailableUpdate?.ReleaseUrl;
+        if (string.IsNullOrWhiteSpace(url)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetError(ex.Message);
+        }
     }
 
     public void PollHosts()
@@ -827,6 +1000,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public void Dispose()
     {
         _pollTimer.Stop();
+        _updateTimer.Stop();
         _watchCts?.Cancel();
         _watchCts?.Dispose();
     }
