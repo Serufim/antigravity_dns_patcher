@@ -607,15 +607,32 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
                     }
 
                     var currentPins = HostsManager.ReadManagedPins();
-                    if (currentPins.Count > 0 &&
-                        appliedAt.HasValue &&
-                        (DateTime.UtcNow - appliedAt.Value).TotalSeconds >= 30 &&
-                        regionMonitor.Failed())
+                    if (currentPins.Count > 0)
                     {
-                        foreach (var ip in currentPins.Values) rejected.Add(ip);
-                        await HostsClient.RunHelperAsync(["clear", sessionToken], useService, ct).ConfigureAwait(true);
-                        AppendLog("Новый региональный отказ в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход.");
-                        currentPins = new Dictionary<string, string>();
+                        var logEvents = regionMonitor.Poll();
+                        if (logEvents.ModelAnswered)
+                        {
+                            AppendLog("✓ Модель ответила (генерация работает).");
+                        }
+                        if (logEvents.ModelOverloaded503)
+                        {
+                            AppendLog("Запрос дошёл до Google, но модель перегружена (503) — попробуй выбрать другую модель.");
+                        }
+                        if (logEvents.QuotaExhausted429)
+                        {
+                            AppendLog("Запрос дошёл до Google, но исчерпана квота аккаунта (429).");
+                        }
+                        if ((logEvents.RegionBlocked || logEvents.ProxyDropped) &&
+                            appliedAt.HasValue &&
+                            (DateTime.UtcNow - appliedAt.Value).TotalSeconds >= 30)
+                        {
+                            foreach (var ip in currentPins.Values) rejected.Add(ip);
+                            await HostsClient.RunHelperAsync(["clear", sessionToken], useService, ct).ConfigureAwait(true);
+                            AppendLog(logEvents.RegionBlocked
+                                ? "Новый региональный отказ в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход."
+                                : "Обрыв соединения через прокси в логе. Исключаю текущие адреса до конца сеанса; ищу другой выход.");
+                            currentPins = new Dictionary<string, string>();
+                        }
                     }
 
                     if (currentPins.Count > 0 && !await DnsEngine.IsPlanHealthyAsync(currentPins, network, _http, _network, ct: ct).ConfigureAwait(true))

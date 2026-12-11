@@ -36,6 +36,28 @@ public class RegionLogAndDiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public void RegionLogMonitor_PollDetects503_429_Answer_403AndProxyDrop()
+    {
+        var logPath = Path.Combine(_tempDir, "language_server_poll.log");
+        File.WriteAllText(logPath, "init\n");
+        var monitor = new RegionLogMonitor(logPath);
+
+        File.AppendAllText(logPath,
+            "UNAVAILABLE (code 503): No capacity available\n" +
+            "RESOURCE_EXHAUSTED (code 429)\n" +
+            "POST /v1internal:streamGenerateContent?alt=sse Trace: 0x1 ResponseID: resp-1\n" +
+            "\"reason\": \"unsupported_location\"\n" +
+            "stream reading error: unexpected EOF\n");
+
+        var res = monitor.Poll();
+        Assert.True(res.ModelOverloaded503);
+        Assert.True(res.QuotaExhausted429);
+        Assert.True(res.ModelAnswered);
+        Assert.True(res.RegionBlocked);
+        Assert.True(res.ProxyDropped);
+    }
+
+    [Fact]
     public void AntigravityDiagnostics_CountMarkers_DetectsOriginalAndPatched()
     {
         var binPath = Path.Combine(_tempDir, "language_server.bin");

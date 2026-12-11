@@ -193,7 +193,7 @@ public sealed class HostsManager
         try
         {
             EnsureNotReparsePoint(path, mustExist: true);
-            var bytes = File.ReadAllBytes(path);
+            var bytes = ReadAllBytesShared(path);
             var (_, pins) = SplitHosts(bytes, strict: true);
             return pins;
         }
@@ -213,12 +213,34 @@ public sealed class HostsManager
         try
         {
             EnsureNotReparsePoint(path, mustExist: true);
-            return File.ReadAllText(path, Encoding.UTF8).Trim();
+            return Encoding.UTF8.GetString(ReadAllBytesShared(path)).Trim();
         }
         catch
         {
             return string.Empty;
         }
+    }
+
+    private static byte[] ReadAllBytesShared(string path)
+    {
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var ms = new MemoryStream();
+                fs.CopyTo(ms);
+                return ms.ToArray();
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(30);
+            }
+        }
+        using var finalFs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var finalMs = new MemoryStream();
+        finalFs.CopyTo(finalMs);
+        return finalMs.ToArray();
     }
 
     private T WithLock<T>(Func<T> action)
@@ -404,6 +426,15 @@ public sealed class HostsManager
 
         try
         {
+            FlushTargetedDnsEntries();
+        }
+        catch
+        {
+            // Best-effort targeted flush
+        }
+
+        try
+        {
             if (DnsFlushResolverCache())
             {
                 return;
@@ -435,4 +466,31 @@ public sealed class HostsManager
 
     [DllImport("dnsapi.dll", EntryPoint = "DnsFlushResolverCache")]
     private static extern bool DnsFlushResolverCache();
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi, CharSet = CharSet.Unicode)]
+    private delegate int DnsFlushResolverCacheEntryWDelegate(string hostName);
+
+    private static void FlushTargetedDnsEntries()
+    {
+        if (!NativeLibrary.TryLoad("dnsapi.dll", out var lib))
+        {
+            return;
+        }
+        try
+        {
+            if (!NativeLibrary.TryGetExport(lib, "DnsFlushResolverCacheEntry_W", out var proc))
+            {
+                return;
+            }
+            var flushEntry = Marshal.GetDelegateForFunctionPointer<DnsFlushResolverCacheEntryWDelegate>(proc);
+            foreach (var domain in Constants.AllowedHostsDomains)
+            {
+                flushEntry(domain);
+            }
+        }
+        finally
+        {
+            NativeLibrary.Free(lib);
+        }
+    }
 }

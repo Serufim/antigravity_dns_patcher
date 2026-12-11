@@ -916,6 +916,14 @@ func atomicWriteUserFile(_ url: URL, data: Data) throws {
 
 // MARK: - Region Log Monitor
 
+struct LogPollResult: Sendable {
+    var regionBlocked = false
+    var proxyDropped = false
+    var modelOverloaded503 = false
+    var quotaExhausted429 = false
+    var modelAnswered = false
+}
+
 final class RegionLogMonitor {
     let path: URL
     private var dev: dev_t = 0
@@ -944,11 +952,16 @@ final class RegionLogMonitor {
     }
 
     func failed() -> Bool {
+        poll().regionBlocked
+    }
+
+    func poll() -> LogPollResult {
+        var result = LogPollResult()
         let fd = open(path.path, O_RDONLY)
-        if fd < 0 { return false }
+        if fd < 0 { return result }
         defer { close(fd) }
         var st = stat()
-        if fstat(fd, &st) != 0 { return false }
+        if fstat(fd, &st) != 0 { return result }
         let fileSize = UInt64(max(0, st.st_size))
         if !hasIdentity || st.st_dev != dev || st.st_ino != ino || fileSize < offset {
             offset = 0
@@ -961,7 +974,7 @@ final class RegionLogMonitor {
             offset = fileSize - 1_048_576
             pending.removeAll()
         }
-        if lseek(fd, off_t(offset), SEEK_SET) < 0 { return false }
+        if lseek(fd, off_t(offset), SEEK_SET) < 0 { return result }
         var chunk = Data(count: 1_048_576)
         var totalRead = 0
         while totalRead < 1_048_576 {
@@ -980,14 +993,26 @@ final class RegionLogMonitor {
         } else {
             pending.removeAll()
         }
-        let target1 = Data("User location is not supported for the API use".utf8)
-        let target2 = Data("FAILED_PRECONDITION".utf8)
-        for line in lines.dropLast() {
-            if line.range(of: target1) != nil && line.range(of: target2) != nil {
-                return true
+        for lineData in lines.dropLast() {
+            let line = String(decoding: lineData, as: UTF8.self).lowercased()
+            if (line.contains("user location is not supported for the api use") && line.contains("failed_precondition")) ||
+                line.contains("\"reason\": \"unsupported_location\"") {
+                result.regionBlocked = true
+            }
+            if line.contains("stream reading error: unexpected eof") || line.contains("use of closed network connection") {
+                result.proxyDropped = true
+            }
+            if line.contains("unavailable (code 503)") || line.contains("experiencing high traffic") {
+                result.modelOverloaded503 = true
+            }
+            if line.contains("resource_exhausted (code 429)") {
+                result.quotaExhausted429 = true
+            }
+            if line.contains("streamgeneratecontent") && line.contains("responseid:") {
+                result.modelAnswered = true
             }
         }
-        return false
+        return result
     }
 }
 

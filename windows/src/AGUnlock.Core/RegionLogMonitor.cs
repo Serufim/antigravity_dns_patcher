@@ -2,6 +2,13 @@ using System.Text;
 
 namespace AGUnlock.Core;
 
+public readonly record struct LogPollResult(
+    bool RegionBlocked,
+    bool ProxyDropped,
+    bool ModelOverloaded503,
+    bool QuotaExhausted429,
+    bool ModelAnswered);
+
 public sealed class RegionLogMonitor
 {
     private const int MaxTailReadBytes = 1048576;
@@ -83,12 +90,14 @@ public sealed class RegionLogMonitor
         _offset = 0;
     }
 
-    public bool Failed()
+    public bool Failed() => Poll().RegionBlocked;
+
+    public LogPollResult Poll()
     {
         var latestPath = _pathResolver();
         if (string.IsNullOrEmpty(latestPath) || !File.Exists(latestPath))
         {
-            return false;
+            return default;
         }
 
         try
@@ -129,7 +138,7 @@ public sealed class RegionLogMonitor
 
             if (totalRead == 0)
             {
-                return false;
+                return default;
             }
 
             var combined = new byte[_pending.Length + totalRead];
@@ -137,16 +146,41 @@ public sealed class RegionLogMonitor
             Buffer.BlockCopy(buffer, 0, combined, _pending.Length, totalRead);
 
             int lineStart = 0;
-            bool detected = false;
+            bool regionBlocked = false;
+            bool proxyDropped = false;
+            bool overloaded503 = false;
+            bool quota429 = false;
+            bool modelAnswered = false;
+
             for (int i = 0; i < combined.Length; i++)
             {
                 if (combined[i] == (byte)'\n')
                 {
                     var line = Encoding.UTF8.GetString(combined, lineStart, i - lineStart);
-                    if (line.Contains("User location is not supported for the API use", StringComparison.Ordinal) &&
-                        line.Contains("FAILED_PRECONDITION", StringComparison.Ordinal))
+                    if ((line.Contains("user location is not supported for the api use", StringComparison.OrdinalIgnoreCase) &&
+                         line.Contains("failed_precondition", StringComparison.OrdinalIgnoreCase)) ||
+                        line.Contains("\"reason\": \"unsupported_location\"", StringComparison.OrdinalIgnoreCase))
                     {
-                        detected = true;
+                        regionBlocked = true;
+                    }
+                    if (line.Contains("stream reading error: unexpected eof", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("use of closed network connection", StringComparison.OrdinalIgnoreCase))
+                    {
+                        proxyDropped = true;
+                    }
+                    if (line.Contains("unavailable (code 503)", StringComparison.OrdinalIgnoreCase) ||
+                        line.Contains("experiencing high traffic", StringComparison.OrdinalIgnoreCase))
+                    {
+                        overloaded503 = true;
+                    }
+                    if (line.Contains("resource_exhausted (code 429)", StringComparison.OrdinalIgnoreCase))
+                    {
+                        quota429 = true;
+                    }
+                    if (line.Contains("streamgeneratecontent", StringComparison.OrdinalIgnoreCase) &&
+                        line.Contains("responseid:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        modelAnswered = true;
                     }
                     lineStart = i + 1;
                 }
@@ -164,11 +198,11 @@ public sealed class RegionLogMonitor
                 _pending = [];
             }
 
-            return detected;
+            return new LogPollResult(regionBlocked, proxyDropped, overloaded503, quota429, modelAnswered);
         }
         catch
         {
-            return false;
+            return default;
         }
     }
 }
